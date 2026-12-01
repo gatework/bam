@@ -55,6 +55,7 @@ func (r RecordItems) Update(ctx context.Context, id int64, changes RecordChanges
 		if err := json.Unmarshal(document["type"], &kind); err != nil {
 			return err
 		}
+		//nolint:exhaustive // Writes accept only record kinds with a verified update schema.
 		switch kind {
 		case Host, Alias, MX, TXT, SRV, HINFO, NAPTR, Generic, External:
 		default:

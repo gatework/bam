@@ -57,6 +57,7 @@ func (t Tasks) Wait(ctx context.Context, id int64, options WaitOptions) (Task, e
 			return last, err
 		}
 		last = task
+		//nolint:exhaustive // Unknown states deliberately follow the same rejection path as future server states.
 		switch task.State {
 		case StateCompleted, StateCompletedWithWarnings:
 			return task, nil
