@@ -81,7 +81,7 @@ func (c Collection[T]) Get(ctx context.Context, id int64) (T, error) {
 		var zero T
 		return zero, err
 	}
-	return c.resource(ctx, http.MethodGet, path, nil, id)
+	return c.resource(ctx, http.MethodGet, path, nil, Resource{ID: id})
 }
 
 // Create submits a resource specification. Domain specs infer the resource type
@@ -99,7 +99,7 @@ func (c Collection[T]) Create(ctx context.Context, spec any, options ...WriteOpt
 	if json.Unmarshal(data, &object) != nil || object == nil {
 		return zero, fmt.Errorf("bam: resource specification must be a JSON object")
 	}
-	return c.resource(ctx, http.MethodPost, c.path, json.RawMessage(data), 0, options...)
+	return c.resource(ctx, http.MethodPost, c.path, json.RawMessage(data), Resource{}, options...)
 }
 
 // Document reads the complete resource without field projection. Unknown fields
@@ -113,7 +113,7 @@ func (c Collection[T]) Document(ctx context.Context, id int64) (Document, error)
 	if err := c.client.Do(ctx, Request{Method: http.MethodGet, Path: path}, &document); err != nil {
 		return nil, err
 	}
-	if err := validateResource(document, http.MethodGet, path, id); err != nil {
+	if err := validateResource(document, http.MethodGet, path, Resource{ID: id}); err != nil {
 		return nil, err
 	}
 	return document, nil
@@ -122,7 +122,7 @@ func (c Collection[T]) Document(ctx context.Context, id int64) (Document, error)
 // Replace performs PUT with a full representation, not a partial patch. Obtain
 // the document using Document; incomplete bodies can reset server-side fields.
 // Redacted resources are rejected. The input is not mutated; HAL links are
-// omitted from the replacement.
+// omitted from the replacement. A successful response must confirm the same ID and type.
 func (c Collection[T]) Replace(ctx context.Context, id int64, document Document, options ...WriteOption) (T, error) {
 	var zero T
 	path, err := c.itemPath(id)
@@ -138,7 +138,7 @@ func (c Collection[T]) Replace(ctx context.Context, id int64, document Document,
 	}
 	body := document.Clone()
 	delete(body, "_links")
-	return c.resource(ctx, http.MethodPut, path, body, id, options...)
+	return c.resource(ctx, http.MethodPut, path, body, identity, options...)
 }
 
 // Delete removes the resource identified by its globally unique ID.
@@ -154,7 +154,7 @@ func (c Collection[T]) Delete(ctx context.Context, id int64, options ...WriteOpt
 	return c.client.Do(ctx, Request{Method: http.MethodDelete, Path: path, Header: header}, nil)
 }
 
-func (c Collection[T]) resource(ctx context.Context, method, path string, body any, expectedID int64, options ...WriteOption) (T, error) {
+func (c Collection[T]) resource(ctx context.Context, method, path string, body any, expected Resource, options ...WriteOption) (T, error) {
 	var result T
 	var document Document
 	header, err := writeHeaders(options)
@@ -164,7 +164,7 @@ func (c Collection[T]) resource(ctx context.Context, method, path string, body a
 	if err := c.client.Do(ctx, Request{Method: method, Path: path, Body: body, Header: header}, &document); err != nil {
 		return result, err
 	}
-	if err := validateResource(document, method, path, expectedID); err != nil {
+	if err := validateResource(document, method, path, expected); err != nil {
 		return result, err
 	}
 	if err := document.Decode(&result); err != nil {
@@ -173,13 +173,16 @@ func (c Collection[T]) resource(ctx context.Context, method, path string, body a
 	return result, nil
 }
 
-func validateResource(document Document, method, path string, expectedID int64) error {
+func validateResource(document Document, method, path string, expected Resource) error {
 	var resource Resource
 	if err := document.Decode(&resource); err != nil || resource.ID <= 0 || strings.TrimSpace(resource.Type) == "" {
 		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "expected a resource with positive id and nonempty type", Err: err}
 	}
-	if expectedID != 0 && resource.ID != expectedID {
+	if expected.ID != 0 && resource.ID != expected.ID {
 		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "response resource ID does not match requested ID"}
+	}
+	if expected.Type != "" && resource.Type != expected.Type {
+		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "response resource type does not match replacement type"}
 	}
 	return nil
 }
