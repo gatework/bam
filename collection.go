@@ -99,7 +99,13 @@ func (c Collection[T]) Create(ctx context.Context, spec any, options ...WriteOpt
 	if json.Unmarshal(data, &object) != nil || object == nil {
 		return zero, fmt.Errorf("bam: resource specification must be a JSON object")
 	}
-	return c.resource(ctx, http.MethodPost, c.path, json.RawMessage(data), Resource{}, options...)
+	var expected Resource
+	if raw, ok := object["type"]; ok {
+		if err := json.Unmarshal(raw, &expected.Type); err != nil || strings.TrimSpace(expected.Type) == "" {
+			return zero, fmt.Errorf("bam: resource type must be a nonempty string")
+		}
+	}
+	return c.resource(ctx, http.MethodPost, c.path, json.RawMessage(data), expected, options...)
 }
 
 // Document reads the complete resource without field projection. Unknown fields
@@ -182,7 +188,7 @@ func validateResource(document Document, method, path string, expected Resource)
 		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "response resource ID does not match requested ID"}
 	}
 	if expected.Type != "" && resource.Type != expected.Type {
-		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "response resource type does not match replacement type"}
+		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "response resource type does not match submitted type"}
 	}
 	return nil
 }

@@ -55,12 +55,3 @@ type Task struct {
 	StartDateTime      string  `json:"startDateTime"`
 	CompletionDateTime string  `json:"completionDateTime"`
 }
-
-func knownKind(kind Kind) bool {
-	switch kind {
-	case KindFull, KindDifferential, KindQuick, KindValidation, KindSelective:
-		return true
-	default:
-		return false
-	}
-}

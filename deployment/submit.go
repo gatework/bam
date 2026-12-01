@@ -14,14 +14,14 @@ type submission struct {
 	path       string
 }
 
-func (s submission) create(ctx context.Context, spec any, options ...bam.WriteOption) (Task, error) {
+func (s submission) create(ctx context.Context, spec any, service Service, options ...bam.WriteOption) (Task, error) {
 	task, err := s.collection.Create(ctx, spec, options...)
 	if err != nil {
 		return Task{}, err
 	}
-	if !knownKind(task.Type) {
+	if service != "" && task.Service != "" && task.Service != service {
 		return Task{}, &bam.ProtocolError{
-			Method: http.MethodPost, Path: s.path, Detail: "expected a deployment task",
+			Method: http.MethodPost, Path: s.path, Detail: "response service does not match submitted deployment service",
 		}
 	}
 	return task, nil
@@ -59,7 +59,7 @@ func (t ServerTarget) service(ctx context.Context, kind Kind, service Service, o
 	default:
 		return Task{}, fmt.Errorf("deployment: a supported service is required")
 	}
-	return t.submission.create(ctx, serviceSpec{Type: kind, Service: service}, options...)
+	return t.submission.create(ctx, serviceSpec{Type: kind, Service: service}, service, options...)
 }
 
 // Quick deploys resource records updated by the current user in the selected
@@ -67,7 +67,7 @@ func (t ServerTarget) service(ctx context.Context, kind Kind, service Service, o
 func (t QuickTarget) Quick(ctx context.Context, options ...bam.WriteOption) (Task, error) {
 	return t.submission.create(ctx, struct {
 		Type Kind `json:"type"`
-	}{Type: KindQuick}, options...)
+	}{Type: KindQuick}, "", options...)
 }
 
 // WithForceZoneTransfer requests a re-transfer to a secondary DNS server.

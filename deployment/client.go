@@ -75,7 +75,7 @@ func (c *Client) ZoneTasks(zoneID int64) Tasks {
 // HTTP 202 returns bam.AcceptedError, not a completed or newly created task.
 func (c *Client) Selective(ctx context.Context, spec SelectiveSpec, options ...bam.WriteOption) (Task, error) {
 	s := submission{collection: bam.NewCollection[Task](c.client, "deployments"), path: "/api/v2/deployments"}
-	return s.create(ctx, spec, options...)
+	return s.create(ctx, spec, "", options...)
 }
 
 func (c *Client) submission(parent string, id int64) submission {
