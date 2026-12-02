@@ -1,6 +1,6 @@
 # RESTful v2 capability matrix
 
-This matrix describes the v0.4.1 typed domain API, not every BAM endpoint.
+This matrix describes the typed domain API in v0.4.2.
 Consult `CHANGELOG.md` for release boundaries.
 The baseline is **BAM 9.6, IPv4 first**, with existing IPv6 block/network/address
 basics retained. No live appliance acceptance has been performed.
@@ -105,6 +105,9 @@ bounded HAL pagination; item operations address global IDs except explicit links
   arrays retain their meaning; only deletion restores inheritance.
 - Fixed type/state predicates cannot be removed by caller list options. Exact
   lookups return not-found/ambiguous errors and propagate pagination failures.
+- POST responses must match the type specified in the request. PUT responses
+  must match the submitted ID and type. Service-scoped deployment receipts
+  must match the requested service when BAM returns that field.
 - Mutation headers are per request. Failed writes are not automatically retried;
   HTTP 202 is a pending workflow error, not a completed resource mutation.
 - Writes do not submit deployment tasks. Appliance dynamic/instant settings

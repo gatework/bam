@@ -81,6 +81,7 @@ func validateAssignmentState(kind string, state State) error {
 	if kind != "IPv4Address" && kind != "IPv6Address" {
 		return fmt.Errorf("ipam: unsupported address type %q", kind)
 	}
+	//nolint:exhaustive // Only explicitly supported assignment states are accepted for each address family.
 	switch state {
 	case StateStatic, StateDHCPReserved:
 		return nil

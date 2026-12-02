@@ -7,7 +7,7 @@ REST v1 compatibility layer.
 Install:
 
 ```sh
-go get github.com/gatework/bam@v0.4.1
+go get github.com/gatework/bam@v0.4.2
 ```
 
 Version `v0.4.0` makes handle implementations private and adds immutable option

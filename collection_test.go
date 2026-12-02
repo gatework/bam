@@ -3,6 +3,7 @@ package bam_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync/atomic"
@@ -53,6 +54,23 @@ func TestFullReplacementPreservesUnknownFields(t *testing.T) {
 	updated["future"][0] = '['
 	if document["future"][0] != '{' {
 		t.Fatal("Clone shares raw JSON storage")
+	}
+}
+
+func TestReplaceRejectsWrongResponseType(t *testing.T) {
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPut {
+			t.Errorf("method = %s", r.Method)
+		}
+		_, _ = fmt.Fprint(w, `{"id":17,"type":"Zone"}`)
+	})
+	collection := bam.NewCollection[bam.Resource](client, "configurations")
+	_, err := collection.Replace(t.Context(), 17, bam.Document{"id": json.RawMessage(`17`), "type": json.RawMessage(`"Configuration"`)})
+	var protocol *bam.ProtocolError
+	if !errors.As(err, &protocol) || calls.Load() != 1 {
+		t.Fatalf("Replace = %v after %d requests", err, calls.Load())
 	}
 }
 

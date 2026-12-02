@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.2
+
+### Fixed
+
+- `Collection.Create` checks the resource type returned by BAM when the POST
+  specifies a type. `Collection.Replace` and `Collection.Update` check both
+  the ID and type in a successful PUT response. A mismatch returns
+  `*bam.ProtocolError` after the single write.
+- Deployment submissions check the returned task type. When BAM includes a
+  service in a server deployment receipt, it must match the requested service.
+
 ## v0.4.1
 
 ### Fixed

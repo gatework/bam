@@ -55,6 +55,7 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	var detail RecordDetails
+	//nolint:exhaustive // Record kinds without a verified payload schema retain their raw fields as UnknownDetails.
 	switch RecordKind(result.Type) {
 	case Host:
 		detail = new(HostDetails)

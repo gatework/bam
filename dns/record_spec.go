@@ -30,6 +30,7 @@ func (t RecordTarget) validate(hostOnly bool) error {
 	if t.ID < 0 || t.ID == 0 && strings.TrimSpace(t.AbsoluteName) == "" {
 		return fmt.Errorf("dns: target requires a positive id or absolute name")
 	}
+	//nolint:exhaustive // This selector accepts only verified link target kinds and rejects every other kind.
 	switch t.Type {
 	case "", Host, External:
 		return nil

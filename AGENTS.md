@@ -1,6 +1,6 @@
 # bam
 
-Follow [the gatework Go engineering standard](https://github.com/gatework/go-standards/blob/v1.0.2/STANDARD.md) (go-standards/STANDARD.md); this file adds the BAM-specific contracts. Run `make check` before committing.
+Follow [the gatework Go engineering standard](https://github.com/gatework/go-standards/blob/v1.2.0/STANDARD.md) (go-standards/STANDARD.md); this file adds the BAM-specific contracts. Run `make check` before committing.
 
 - Keep the runtime standard-library-only. The root package owns HTTP, authentication, pagination and lossless JSON; SDK adapters select typed capabilities. [ADR 0003](docs/adr/0003-sdk-composition.md) defines their dependency layers, enforced by `architecture.yaml`.
 - Public handles keep their implementation fields private and declare their supported methods explicitly. Read DTOs expose named fields; immutable query values are built with constructors and reject an unset value before I/O.

@@ -118,6 +118,20 @@ func TestClientSubmissionFailures(t *testing.T) {
 					t.Fatalf("error = %v, want protocol error", err)
 				}
 			}},
+		{"validation instead of deployment", http.StatusCreated, `{"id":77,"type":"ValidationDeployment","state":"PENDING"}`,
+			func(t *testing.T, err error) {
+				t.Helper()
+				if _, ok := errors.AsType[*bam.ProtocolError](err); !ok {
+					t.Fatalf("error = %v, want protocol error", err)
+				}
+			}},
+		{"different service", http.StatusCreated, `{"id":77,"type":"FullDeployment","service":"DHCPv4","state":"PENDING"}`,
+			func(t *testing.T, err error) {
+				t.Helper()
+				if _, ok := errors.AsType[*bam.ProtocolError](err); !ok {
+					t.Fatalf("error = %v, want protocol error", err)
+				}
+			}},
 		{"conflict", http.StatusConflict, `{"status":409,"code":"Conflict","message":"already deploying"}`,
 			func(t *testing.T, err error) {
 				t.Helper()
