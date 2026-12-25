@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.5.0
+
+- **Breaking** Replace mutable DNS record and IPAM address query literals with
+  constructor-validated selectors. Pass list options to record searches separately.
+  See the [migration guide](https://github.com/gatework/bam/blob/v0.5.0/docs/migration-after-v0.4.2.md).
+- Add exact network lookup, most-specific ordinary zone lookup and task outcomes.
+  Preserve polling identity and reject contradictory deployment receipts.
+- Bind multi-request operations to the original authentication generation.
+  Reject invalid pagination and replay keys on mutations. Retain HTTP 202
+  acceptance alongside safe diagnostics for malformed receipts.
+- Validate item types before decoding projections. Avoid encoding complete
+  documents repeatedly for identity checks. Preserve unknown JSON on edits.
+- Check gateway, allocation, reservation, DNS option, PTR and policy invariants.
+  Select supported child types locally where mixed results are expected.
+- Return `ErrUninitializedClient` for requests and session operations on clients created without `New`.
+- Keep query strings and transport details out of default request errors while preserving the original causes.
+
 ## v0.4.2
 
 ### Fixed

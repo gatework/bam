@@ -1,5 +1,10 @@
 package deployment
 
+import (
+	"encoding/json"
+	"errors"
+)
+
 // Kind identifies a concrete RESTful v2 deployment resource.
 type Kind string
 
@@ -46,7 +51,7 @@ const (
 type Task struct {
 	ID                 int64   `json:"id"`
 	Type               Kind    `json:"type"`
-	Service            Service `json:"service"`
+	Service            Service `json:"service,omitempty"`
 	State              State   `json:"state"`
 	Status             string  `json:"status"`
 	Message            string  `json:"message"`
@@ -54,4 +59,28 @@ type Task struct {
 	Method             string  `json:"method"`
 	StartDateTime      string  `json:"startDateTime"`
 	CompletionDateTime string  `json:"completionDateTime"`
+}
+
+// UnmarshalJSON accepts omitted service projections but rejects explicit
+// null or empty service names for deployments of a specific service.
+func (t *Task) UnmarshalJSON(data []byte) error {
+	type plain Task
+	var raw struct {
+		plain
+		Service json.RawMessage `json:"service"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	task := Task(raw.plain)
+	if raw.Service != nil {
+		if err := json.Unmarshal(raw.Service, &task.Service); err != nil {
+			return err
+		}
+		if task.Service == "" && (task.Type == KindFull || task.Type == KindDifferential || task.Type == KindValidation) {
+			return errors.New("deployment: invalid service in task")
+		}
+	}
+	*t = task
+	return nil
 }

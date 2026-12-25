@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -91,6 +92,58 @@ func TestMalformedCollectionsDoNotLookEmpty(t *testing.T) {
 				t.Fatalf("malformed collection accepted: %v", err)
 			}
 		})
+	}
+}
+
+func TestCollection_BrokenNextIsNotTheLastPage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, next string }{
+		{"null link", "null"},
+		{"missing href", `{}`},
+		{"null href", `{"href":null}`},
+		{"empty href", `{"href":""}`},
+		{"blank href", `{"href":"  "}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				_, _ = fmt.Fprintf(w, `{"count":1,"data":[{"id":1}],"_links":{"next":%s}}`, tc.next)
+			})
+			items := bam.NewCollection[bam.Resource](client, "fixtures")
+			page, err := items.Page(t.Context(), bam.ListOptions{})
+			if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || len(page.Data) != 0 {
+				t.Errorf("Page returned a partial result: %v", err)
+			}
+			var yields int
+			for item, err := range items.All(t.Context(), bam.ListOptions{}) {
+				yields++
+				if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || item.ID != 0 {
+					t.Errorf("All returned a partial result: %v", err)
+				}
+			}
+			if yields != 1 || calls.Load() != 2 {
+				t.Fatalf("yields=%d requests=%d", yields, calls.Load())
+			}
+		})
+	}
+}
+
+func TestCollection_AllRejectsMalformedNextQuery(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_, _ = fmt.Fprint(w, `{"count":0,"data":[],"_links":{"next":{"href":"?offset=%zz&filter=private-marker%zz"}}}`)
+	})
+	items := bam.NewCollection[bam.Resource](client, "fixtures")
+	var terminal error
+	for _, err := range items.All(t.Context(), bam.ListOptions{}) {
+		terminal = err
+	}
+	if _, ok := errors.AsType[*bam.ProtocolError](terminal); !ok || calls.Load() != 1 || strings.Contains(terminal.Error(), "private-marker") {
+		t.Fatalf("invalid pagination query: %v, calls=%d", terminal, calls.Load())
 	}
 }
 

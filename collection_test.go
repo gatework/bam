@@ -116,6 +116,21 @@ func TestResourceIdentityMustMatchRequestedID(t *testing.T) {
 	}
 }
 
+func TestCollection_GetDiscardsPartialResource(t *testing.T) {
+	t.Parallel()
+	type fixture struct {
+		ID    int64 `json:"id"`
+		Count int   `json:"count"`
+	}
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, `{"id":7,"type":"Fixture","count":"invalid"}`)
+	})
+	got, err := bam.NewCollection[fixture](client, "fixtures").Get(t.Context(), 7)
+	if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || got != (fixture{}) {
+		t.Fatalf("partial result on decode failure: %+v, %v", got, err)
+	}
+}
+
 func TestReplaceRejectsRedactedDocuments(t *testing.T) {
 	for _, redacted := range []string{`["secret"]`, `"secret"`, `{}`, `[1]`, `invalid`} {
 		t.Run(redacted, func(t *testing.T) {
@@ -157,5 +172,33 @@ func TestReplaceAcceptsDocumentsWithoutRedaction(t *testing.T) {
 				t.Fatal("complete replacement was not sent exactly once")
 			}
 		})
+	}
+}
+
+func TestItemTypesGuardBeforeDecodeAndDelete(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected write %s", r.Method)
+		}
+		_, _ = fmt.Fprint(w, `{"id":17,"type":"Other","name":"outside"}`)
+	})
+	kinds := []string{"Configuration"}
+	type projection struct {
+		ID int64 `json:"id"`
+	}
+	items := bam.NewCollection[projection](c, "configurations").WithItemTypes(kinds...)
+	kinds[0] = "Other"
+	got, err := items.Get(t.Context(), 17)
+	if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || got.ID != 0 {
+		t.Fatalf("wrong projected item %+v: %v", got, err)
+	}
+	if _, err := items.Create(t.Context(), bam.Resource{Type: "Other"}); err == nil {
+		t.Error("unexpected type allowed for create")
+	}
+	if err := items.Delete(t.Context(), 17); err == nil || calls.Load() != 2 {
+		t.Fatalf("unsafe delete %v (%d requests)", err, calls.Load())
 	}
 }

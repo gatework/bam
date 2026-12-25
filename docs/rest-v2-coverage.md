@@ -1,6 +1,6 @@
 # RESTful v2 capability matrix
 
-This matrix describes the typed domain API in v0.4.2.
+This matrix describes the typed domain API in v0.5.0.
 Consult `CHANGELOG.md` for release boundaries.
 The baseline is **BAM 9.6, IPv4 first**, with existing IPv6 block/network/address
 basics retained. No live appliance acceptance has been performed.
@@ -48,9 +48,9 @@ bounded HAL pagination; item operations address global IDs except explicit links
 | --- | --- | --- | --- |
 | Configuration | `Configurations` | `/configurations` and `/configurations/{id}`; CRUD | Name, description and group changes preserve the other configuration settings. |
 | DNS namespace | `Views`, `Zones`, `Subzones`, global selectors; `ExternalHostsZone` | `/configurations/{id}/views`, `/views/{id}/zones`, `/zones/{id}/zones`; item CRUD; external zone GET only | View/ordinary-zone CRUD with fixed type predicates. Exact read-only external-host-zone lookup avoids treating it as an ordinary mutable zone. |
-| Absolute zone lookup | `LookupZone` | View and zone child collections GET | Resolve nested ordinary zones within a single view. Compare complete absolute names locally, ignoring case and a trailing root dot; follow only matching ancestors and reject broken hierarchy or ambiguity. No unverified global view/name filter is introduced. |
+| Ordinary zone lookup | `LookupZone`, `ContainingZone` | View and zone child collections GET | Resolve nested ordinary zones within a single view. Compare complete absolute names locally, ignoring case and a trailing root dot; follow only matching ancestors and reject broken hierarchy or ambiguity. No unverified global view/name filter is introduced. |
 | DNS records | `Records`, `GlobalRecords` | `/zones/{id}/resourceRecords`; `/resourceRecords/{id}`; CRUD | Host (A/AAAA), Alias (CNAME), MX, TXT, SRV, HINFO, NAPTR, Generic and ExternalHost specifications and changes. Generic records use BAM's `recordType`/`rdata` for PTR, CAA, NS and other generic types. |
-| DNS searches | `Search`, `Find`, `RecordsByIP` | Record collection filters; address-to-record collection GET | Name, absolute name, subtype, generic RR type, configuration, linked record and IP lookup; exact lookup rejects ambiguity. |
+| DNS searches | `NewRecordQuery`, `Search`, `Find`, `RecordsByIP` | Record collection filters; address-to-record collection GET | Name, absolute name, subtype, generic RR type, configuration, linked record and IP lookup; exact lookup rejects ambiguity. |
 | DNS associations | `Addresses`, `DependentRecords`, `RecordsForAddress` | `/resourceRecords/{id}/addresses`, `/resourceRecords/{id}/dependentRecords`; `/addresses/{id}/resourceRecords[/{recordID}]` | Read complete associations; link existing hosts; unlink without deleting records. Host updates preserve all pages of addresses unless explicitly replaced. |
 | DNS options | `ConfigurationOptions`, `ViewOptions`, `ZoneOptions`, `ServerOptions`, `BlockOptions`, `NetworkOptions` | Scoped `/deploymentOptions`; global `/deploymentOptions/{id}`; CRUD | `DNSOption` by name or definition, lossless JSON values, nullable server scope, deletion to restore inheritance. |
 | DNS roles | `ViewRoles`, `ZoneRoles`, `BlockRoles`, `NetworkRoles`, `RoleInterfaces` | Scoped `/deploymentRoles`; `/deploymentRoles/{id}`; CRUD; interfaces GET | Known primary/secondary/forwarding/stub/recursive/none roles, interface assignment, reverse view and NS TTL. Multi-primary extension excluded below. |
@@ -58,7 +58,7 @@ bounded HAL pagination; item operations address global IDs except explicit links
 | Client blacklist | `accesscontrol.Lists`, `AllowQuery`, `AllowRecursion` | `/configurations/{id}/accessControlLists`, `/accessControlLists/{id}`; CRUD; DNS option CRUD | Ordered address/CIDR/ACL/key elements, negation, named ACL binding through `allow-query` and `allow-recursion`. |
 | IP space | `Blocks`, `Subblocks`, `Networks`, global selectors | Configuration/block `/blocks`, block `/networks`; `/blocks/{id}`, `/networks/{id}`; CRUD | IPv4/IPv6 CIDR resources; metadata updates; verified IPv4 gateway, ping and dynamic-update settings. |
 | IP allocation | `Addresses`, `AssignStatic`, `Reserve`, `AllocateNext`, `Release` | `/networks/{id}/addresses`, `/addresses/{id}`; CRUD | Exact assignment and one-POST next-free IPv4 allocation; optional ping/exclusions; explicit STATIC, RESERVED and DHCP_RESERVED semantics. Release deletes the allocation, not the MAC. |
-| IP/MAC search | `LookupIP`, `LookupMAC`, `AddressesByMAC`, `NetworksContaining`, `Available` | Configuration/address filters; `/macAddresses/{id}/addresses`; network address collection GET | Scoped exact IP/MAC lookups, containment, state, name and prefix queries. Available means network `UNASSIGNED` IPAM candidates, not DHCP_FREE. Lease timestamps remain observable. |
+| IP/MAC search | `NewAddressQuery`, `LookupNetwork`, `LookupIP`, `LookupMAC`, `AddressesByMAC`, `NetworksContaining`, `Available` | Configuration/address filters; `/macAddresses/{id}/addresses`; network address collection GET | Scoped exact IP/MAC lookups, containment, state, name and prefix queries. Available means network `UNASSIGNED` IPAM candidates, not DHCP_FREE. Lease timestamps remain observable. |
 | MAC resources | `MACAddresses`, `GlobalMACAddresses` | `/configurations/{id}/macAddresses`, `/macAddresses/{id}`; CRUD | Validated 48-bit MAC values with normalized wire representation, metadata updates, explicit resource deletion. |
 | DHCP reservations | `Reservations` | Network address POST/GET; `/addresses/{id}` GET/PUT/DELETE | Exact or next-free IPv4 DHCP reservation requiring a MAC. Reads/mutations verify `DHCP_RESERVED`; administrative reservations use IPAM. |
 | DHCP discovery | `Reservations.FindByIP`, `FindByMAC`, `Ranges.FindByRange`, `Containing`, `MACPools.Find` | Existing network address/range and configuration MAC-pool collections GET | Exact reservation and pool lookup rejects ambiguity. Range predicates follow the official v1-to-v2 endpoint mapping. MAC matching reads complete paginated reservation resources locally. Containment does not establish availability. |
@@ -88,6 +88,17 @@ bounded HAL pagination; item operations address global IDs except explicit links
 | DenyMACPool | Ordinary pool handles filter and validate MACPool. DenyMACPool semantics are not silently mapped to ordinary pools. |
 | Range resize orphan state | Header name is documented; allowed target-state combinations remain appliance-validated. |
 | Other BAM administration | Server lifecycle, schedules, imports, backup, settings, DNSSEC, DHCP classes and other administration endpoints are outside this increment. |
+
+## Verification added in v0.5.0
+
+| Contract | Synthetic evidence |
+| --- | --- |
+| Exact configuration and address identity, canonical prefix and allocation state | `ipam/query_test.go`, `ipam/address_test.go` and `dhcp/reservation_test.go` |
+| Ordinary zone selection, ambiguity, hierarchy budget and paginated host preservation | `dns/zone_lookup_test.go`, `dns/records_test.go` and `dns/record_query_test.go` |
+| Child collections for ordinary, external and response-policy zones, DNS roles and DHCPv4 ranges | Select the intended type locally on mixed pages. Projections include the discriminator. Count reflects selected rows. HAL links and offsets describe the original server page. See `internal/resource/filtered_test.go` and the domain tests. |
+| Deployment service presence, stable polling identity and `Task.Outcome` | `deployment/identity_test.go` and `deployment/wait_test.go` |
+| Session changes, invalid next links, unreadable 202 receipts and mutation replay protection | Root session, request, collection, pagination and write tests |
+| New host in one view | `example_host_test.go` uses a synthetic server. Multiple views, retries by an operator and deployment decisions belong to callers. |
 
 ## Behavioral guarantees and validation
 

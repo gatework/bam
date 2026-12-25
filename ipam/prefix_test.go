@@ -65,3 +65,52 @@ func TestPrefixChangesRejectFamilySwitch(t *testing.T) {
 		t.Fatal("accepted clearing prefix")
 	}
 }
+
+func TestNetworkChanges_EffectiveGateway(t *testing.T) {
+	t.Parallel()
+	moved := bam.Set(netip.MustParsePrefix("198.51.100.0/24"))
+	gateway := bam.Set(netip.MustParseAddr("198.51.100.1"))
+	const current = `{"id":8,"type":"IPv4Network","range":"192.0.2.0/24","gateway":"192.0.2.1"}`
+	for _, tt := range []struct {
+		name, document string
+		changes        ipam.NetworkChanges
+		ok             bool
+	}{
+		{"new gateway outside saved prefix", current, ipam.NetworkChanges{Gateway: gateway}, false},
+		{"saved gateway outside new prefix", current, ipam.NetworkChanges{Range: moved}, false},
+		{"move both", current, ipam.NetworkChanges{Range: moved, Gateway: gateway}, true},
+		{"no existing gateway", `{"id":8,"type":"IPv4Network","range":"192.0.2.0/24","gateway":null}`, ipam.NetworkChanges{Range: moved}, true},
+		{"invalid saved gateway", `{"id":8,"type":"IPv4Network","range":"192.0.2.0/24","gateway":"invalid"}`, ipam.NetworkChanges{Range: moved}, false},
+		{"invalid saved range", `{"id":8,"type":"IPv4Network","range":"198.51.100.3/24"}`, ipam.NetworkChanges{Gateway: gateway}, false},
+		{"missing range", `{"id":8,"type":"IPv4Network"}`, ipam.NetworkChanges{Gateway: gateway}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var writes atomic.Int32
+			client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					_, _ = fmt.Fprint(w, tt.document)
+					return
+				}
+				writes.Add(1)
+				var body bam.Document
+				if r.Method != http.MethodPut || json.NewDecoder(r.Body).Decode(&body) != nil {
+					t.Error("expected a full PUT")
+					return
+				}
+				if tt.ok && string(body["range"]) != `"198.51.100.0/24"` {
+					t.Error("lost new range")
+				}
+				if tt.ok && tt.changes.Gateway.IsSet() && string(body["gateway"]) != `"198.51.100.1"` {
+					t.Error("lost new gateway")
+				}
+				_ = json.NewEncoder(w).Encode(body)
+			})
+			_, err := client.GlobalNetworks().Update(t.Context(), 8, tt.changes)
+			if tt.ok && (err != nil || writes.Load() != 1) || !tt.ok && (err == nil || writes.Load() != 0) {
+				t.Fatalf("error = %v, PUT count = %d", err, writes.Load())
+			}
+		})
+	}
+}

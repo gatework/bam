@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gatework/bam"
@@ -110,5 +112,113 @@ func TestACLInvalidElementsAreRejected(t *testing.T) {
 	}
 	if _, err := accesscontrol.AllowQuery(); err == nil {
 		t.Fatal("empty query ACL accepted")
+	}
+}
+
+func TestLists_KeepMatchOrderWhenRenaming(t *testing.T) {
+	t.Parallel()
+	const original = `{"id":23,"type":"ACL","name":"staff","matchElements":["!key branch","new-expression","localnets","any"],"future":9007199254740993}`
+	var writes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v2/configurations/7/accessControlLists":
+			if !strings.Contains(r.URL.Query().Get("filter"), `name:eq("staff")`) {
+				t.Errorf("missing name filter %s", r.URL)
+			}
+			_, _ = io.WriteString(w, `{"count":1,"data":[`+original+`]}`)
+		case "GET /api/v2/accessControlLists/23":
+			_, _ = io.WriteString(w, original)
+		case "PUT /api/v2/accessControlLists/23":
+			writes.Add(1)
+			var body bam.Document
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			if string(body["matchElements"]) != `["!key branch","new-expression","localnets","any"]` || string(body["future"]) != "9007199254740993" {
+				t.Error("ACL order, unmodeled expression or extension lost")
+			}
+			_ = json.NewEncoder(w).Encode(body)
+		case "POST /api/v2/views/8/deploymentOptions":
+			writes.Add(1)
+			var body bam.Document
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			if string(body["name"]) != `"allow-recursion"` || string(body["value"]) != `["!key branch","trusted","localhost","localnets","none"]` {
+				t.Errorf("unexpected binding %v", body)
+			}
+			body["id"] = json.RawMessage("42")
+			_ = json.NewEncoder(w).Encode(body)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(server.Close)
+	c, err := bam.New(server.URL, bam.WithHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.CloseIdleConnections)
+	acl := accesscontrol.New(c)
+	list, err := acl.Lists(7).Find(t.Context(), "staff")
+	if err != nil || list.ID != 23 || len(list.MatchElements) != 4 || list.MatchElements[1].String() != "new-expression" {
+		t.Fatalf("ACL=%+v err=%v", list, err)
+	}
+	changed, err := acl.GlobalLists().Update(t.Context(), list.ID, accesscontrol.Changes{Name: bam.Set("trusted")})
+	if err != nil || changed.Name != "trusted" {
+		t.Fatalf("rename=%+v err=%v", changed, err)
+	}
+	elements := []accesscontrol.Element{
+		accesscontrol.Not(accesscontrol.Key("branch")), accesscontrol.Named(changed.Name),
+		accesscontrol.Localhost(), accesscontrol.Localnets(), accesscontrol.None(),
+	}
+	option, err := accesscontrol.AllowRecursion(elements...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elements[0] = accesscontrol.Any()
+	if _, err := dns.New(c).ViewOptions(8).Create(t.Context(), option); err != nil {
+		t.Fatal(err)
+	}
+	if writes.Load() != 2 {
+		t.Fatalf("got %d writes", writes.Load())
+	}
+}
+
+func TestLists_RejectInvalidChanges(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v2/accessControlLists/13" {
+			t.Errorf("unexpected mutation %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":13,"type":"ACL","name":"site","matchElements":["any"]}`)
+	}))
+	t.Cleanup(server.Close)
+	c, err := bam.New(server.URL, bam.WithHTTPClient(server.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.CloseIdleConnections)
+	lists := accesscontrol.New(c).Lists(7)
+	for _, tt := range []struct {
+		name   string
+		change accesscontrol.Changes
+	}{
+		{"blank name", accesscontrol.Changes{Name: bam.Set(" ")}},
+		{"null elements", accesscontrol.Changes{MatchElements: bam.Clear[[]accesscontrol.Element]()}},
+		{"empty elements", accesscontrol.Changes{MatchElements: bam.Set([]accesscontrol.Element{})}},
+		{"invalid element", accesscontrol.Changes{MatchElements: bam.Set([]accesscontrol.Element{{}})}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := lists.Update(t.Context(), 13, tt.change); err == nil {
+				t.Fatal("invalid update succeeded")
+			}
+		})
 	}
 }

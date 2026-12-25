@@ -31,7 +31,7 @@ func TestClientCollectionScope(t *testing.T) {
 		name, path, kind string
 		page             func(*dhcp.Client) error
 	}{
-		{"ranges", "networks/42/ranges", "IPv4DHCPRange", func(c *dhcp.Client) error {
+		{"ranges", "networks/42/ranges", "", func(c *dhcp.Client) error {
 			_, e := c.Ranges(42).Page(context.Background(), bam.ListOptions{})
 			return e
 		}},
@@ -63,8 +63,8 @@ func TestClientCollectionScope(t *testing.T) {
 				if r.Method != http.MethodGet || r.URL.Path != "/api/v2/"+tt.path {
 					t.Errorf("request=%s %s", r.Method, r.URL.Path)
 				}
-				if !strings.Contains(r.URL.Query().Get("filter"), tt.kind) {
-					t.Errorf("missing domain restriction: %s", r.URL.RawQuery)
+				if filter := r.URL.Query().Get("filter"); tt.kind == "" && filter != "" || !strings.Contains(filter, tt.kind) {
+					t.Errorf("unexpected domain restriction: %s", r.URL.RawQuery)
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = fmt.Fprint(w, `{"count":0,"data":[]}`)

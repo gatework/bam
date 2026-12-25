@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -87,6 +88,113 @@ func TestAcceptedWorkflowIsNotACompletedResource(t *testing.T) {
 	}
 }
 
+func TestClient_DoAcceptedWithDamagedReceipt(t *testing.T) {
+	t.Parallel()
+	const location = "/api/v2/workflowRequests/42?private-location"
+	for _, tc := range []struct {
+		name, media, body string
+		truncated         bool
+	}{
+		{"empty", "application/json", "", false},
+		{"malformed", "application/json", `{"id":7,`, false},
+		{"wrong media", "text/plain", `{"id":7}`, false},
+		{"non-object", "application/json", `["private-body"]`, false},
+		{"null", "application/json", "null", false},
+		{"too large", "application/json", `{"marker":"private-body","padding":"too large"}`, false},
+		{"truncated", "application/json", `{"id":7}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Location", location)
+				w.Header().Set("Content-Type", tc.media)
+				if tc.truncated {
+					w.Header().Set("Content-Length", "100")
+				}
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = io.WriteString(w, tc.body)
+			}, bam.WithResponseLimit(32))
+			got, err := bam.NewCollection[bam.Resource](client, "zones").Create(t.Context(), bam.Resource{Type: "Zone"})
+			accepted, ok := errors.AsType[*bam.AcceptedError](err)
+			if !ok || accepted.Location != location || accepted.Resource != nil {
+				t.Fatalf("lost acceptance or retained partial receipt: %v", err)
+			}
+			if got != (bam.Resource{}) || calls.Load() != 1 || strings.Contains(err.Error(), "private-") {
+				t.Fatalf("unexpected resource, retry or unsafe message after acceptance: %v", err)
+			}
+			if tc.truncated {
+				if !errors.Is(err, io.ErrUnexpectedEOF) {
+					t.Fatalf("lost read error: %v", err)
+				}
+			} else if _, ok := errors.AsType[*bam.ProtocolError](err); !ok {
+				t.Fatalf("lost protocol error: %v", err)
+			}
+		})
+	}
+}
+
+func TestClient_DoRejectsReplayHeadersOnWrites(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		method, key string
+		values      []string
+	}{
+		{http.MethodPost, "Idempotency-Key", nil},
+		{http.MethodPut, "X-Idempotency-Key", []string{}},
+		{http.MethodPatch, "idempotency-key", []string{"private-marker"}},
+		{http.MethodDelete, "X-IDEMPOTENCY-key", []string{"private-marker"}},
+	} {
+		t.Run(tc.method, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			})
+			header := http.Header{tc.key: tc.values}
+			req := bam.Request{Method: tc.method, Path: "fixtures/1", Header: header}
+			if err := client.Do(t.Context(), req, nil); err == nil || strings.Contains(err.Error(), "private-marker") {
+				t.Fatalf("unexpected replay header result: %v", err)
+			}
+			if _, ok := header[tc.key]; !ok || calls.Load() != 0 {
+				t.Fatal("request was sent or caller headers changed")
+			}
+		})
+	}
+}
+
+func TestCollection_DeleteRejectsReplayOption(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	err := bam.NewCollection[bam.Resource](client, "fixtures").Delete(t.Context(), 7, func(h http.Header) error {
+		h["Idempotency-Key"] = nil
+		return nil
+	})
+	if err == nil || calls.Load() != 0 {
+		t.Fatalf("idempotent write option reached transport: %v", err)
+	}
+}
+
+func TestClient_DoRejectsMalformedPathQuery(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	request := bam.Request{Method: http.MethodGet, Path: "fixtures?offset=1&filter=private-marker%zz"}
+	err := client.Do(t.Context(), request, nil)
+	if err == nil || calls.Load() != 0 || strings.Contains(err.Error(), "private-marker") {
+		t.Fatalf("invalid request query: %v, calls=%d", err, calls.Load())
+	}
+}
+
 func TestRequestCancellationAndResponseLimit(t *testing.T) {
 	started := make(chan struct{})
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +218,31 @@ func TestRequestCancellationAndResponseLimit(t *testing.T) {
 	_, err := bam.NewCollection[bam.Resource](limited, "configurations").Get(context.Background(), 1)
 	if _, ok := errors.AsType[*bam.ProtocolError](err); !ok {
 		t.Fatalf("response limit not enforced: %v", err)
+	}
+}
+
+type failingTransport struct{ err error }
+
+func (tr failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, tr.err
+}
+
+func TestTransportErrorHidesQuery(t *testing.T) {
+	t.Parallel()
+	const marker = "private-filter"
+	cause := errors.New("request failed for " + marker)
+	client, err := bam.New("https://example.test", bam.WithHTTPClient(&http.Client{Transport: failingTransport{cause}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	views := bam.NewCollection[bam.Resource](client, "views")
+	_, err = views.Page(t.Context(), bam.ListOptions{Filter: marker})
+	urlErr, ok := errors.AsType[*url.Error](err)
+	if !ok || !strings.Contains(urlErr.URL, marker) || !errors.Is(err, cause) {
+		t.Fatalf("missing transport cause: %v", err)
+	}
+	if strings.Contains(err.Error(), marker) {
+		t.Fatal("default error exposed the query or underlying message")
 	}
 }
 

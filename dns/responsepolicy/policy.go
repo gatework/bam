@@ -27,6 +27,16 @@ func (a Action) validate() error {
 	return fmt.Errorf("responsepolicy: invalid policy action")
 }
 
+func (a Action) validateTarget(target string) error {
+	if a == Redirect && strings.TrimSpace(target) == "" {
+		return fmt.Errorf("responsepolicy: redirect target is required")
+	}
+	if a != Redirect && target != "" {
+		return fmt.Errorf("responsepolicy: redirect target requires a redirect policy")
+	}
+	return nil
+}
+
 // Policy is a domain response policy returned by BAM.
 type Policy struct {
 	ID             int64         `json:"id"`
@@ -57,11 +67,8 @@ func (s Spec) MarshalJSON() ([]byte, error) {
 	if s.TTL != nil && (*s.TTL < 0 || *s.TTL > 2147483647) {
 		return nil, fmt.Errorf("responsepolicy: invalid ttl")
 	}
-	if s.Action == Redirect && strings.TrimSpace(s.RedirectTarget) == "" {
-		return nil, fmt.Errorf("responsepolicy: redirect target is required")
-	}
-	if s.Action != Redirect && s.RedirectTarget != "" {
-		return nil, fmt.Errorf("responsepolicy: redirect target requires a redirect policy")
+	if err := s.Action.validateTarget(s.RedirectTarget); err != nil {
+		return nil, err
 	}
 	return json.Marshal(struct {
 		Type           string `json:"type"`
@@ -88,13 +95,26 @@ func (c Changes) Apply(d bam.Document) error {
 	if name, ok := c.Name.Value(); ok && strings.TrimSpace(name) == "" {
 		return fmt.Errorf("responsepolicy: policy name is required")
 	}
-	if a, ok := c.Action.Value(); ok {
-		if err := a.validate(); err != nil {
-			return err
-		}
-	}
 	if ttl, ok := c.TTL.Value(); ok && (ttl < 0 || ttl > 2147483647) {
 		return fmt.Errorf("responsepolicy: invalid ttl")
+	}
+
+	// Validate the effective pair before modifying the original document.
+	var policy Policy
+	if err := d.Decode(&policy); err != nil {
+		return err
+	}
+	if action, ok := c.Action.Value(); ok {
+		if err := action.validate(); err != nil {
+			return err
+		}
+		policy.Action = action
+	}
+	if target, ok := c.RedirectTarget.Value(); ok {
+		policy.RedirectTarget = target
+	}
+	if err := policy.Action.validateTarget(policy.RedirectTarget); err != nil {
+		return err
 	}
 	if err := c.Name.Apply(d, "name"); err != nil {
 		return err
@@ -105,17 +125,7 @@ func (c Changes) Apply(d bam.Document) error {
 	if err := c.TTL.Apply(d, "ttl"); err != nil {
 		return err
 	}
-	if err := c.RedirectTarget.Apply(d, "redirectTarget"); err != nil {
-		return err
-	}
-	var policy Policy
-	if err := d.Decode(&policy); err != nil {
-		return err
-	}
-	if policy.Action == Redirect && strings.TrimSpace(policy.RedirectTarget) == "" {
-		return fmt.Errorf("responsepolicy: redirect target is required")
-	}
-	return nil
+	return c.RedirectTarget.Apply(d, "redirectTarget")
 }
 
 // Item is one entry in a response policy.

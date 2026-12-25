@@ -1,11 +1,13 @@
 package ipam
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
+	"net/http"
 	"net/netip"
 
 	"github.com/gatework/bam"
@@ -27,9 +29,7 @@ func (s AddressSpec) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.State == "" {
-		s.State = StateStatic
-	}
+	s.State = cmp.Or(s.State, StateStatic)
 	if err := validateAssignment(family+"Address", s.State, s.MACAddress); err != nil {
 		return nil, err
 	}
@@ -50,9 +50,7 @@ type NextAddressSpec struct {
 
 // MarshalJSON validates and encodes the RESTful v2 JSON representation.
 func (s NextAddressSpec) MarshalJSON() ([]byte, error) {
-	if s.State == "" {
-		s.State = StateStatic
-	}
+	s.State = cmp.Or(s.State, StateStatic)
 	if err := validateAssignment("IPv4Address", s.State, s.MACAddress); err != nil {
 		return nil, err
 	}
@@ -174,12 +172,9 @@ func (a Addresses) Reserve(ctx context.Context, spec AddressSpec, options ...bam
 func (a Addresses) AllocateNext(ctx context.Context, spec NextAddressSpec, options ...bam.WriteOption) (Address, error) {
 	result, err := resource.CollectionOf(a.resources.List).Create(ctx, spec, options...)
 	if err != nil {
-		return result, err
+		return Address{}, err
 	}
-	if result.Type != "IPv4Address" {
-		return Address{}, fmt.Errorf("ipam: allocation response is not an ipv4 address")
-	}
-	return result, nil
+	return confirmAllocation(result, netip.Addr{}, spec.State)
 }
 
 // Release removes an allocation. Dependent resource conflicts are returned by
@@ -225,7 +220,11 @@ func (a Addresses) Delete(ctx context.Context, id int64, options ...bam.WriteOpt
 
 // Create submits a typed specification within the selected parent scope.
 func (a Addresses) Create(ctx context.Context, spec AddressSpec, options ...bam.WriteOption) (Address, error) {
-	return a.resources.Create(ctx, spec, options...)
+	result, err := a.resources.Create(ctx, spec, options...)
+	if err != nil {
+		return Address{}, err
+	}
+	return confirmAllocation(result, spec.Address, spec.State)
 }
 
 // Page fetches one page within the selected collection scope.
@@ -256,4 +255,20 @@ func (a AddressItems) Update(ctx context.Context, id int64, changes AddressChang
 // Delete removes an existing resource without retrying the write.
 func (a AddressItems) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
 	return a.resources.Delete(ctx, id, options...)
+}
+
+// An unset requested address means BAM selected the next IPv4 address.
+// A malformed receipt is not evidence that the mutation failed.
+func confirmAllocation(result Address, requested netip.Addr, state State) (Address, error) {
+	if result.State != cmp.Or(state, StateStatic) {
+		return Address{}, &bam.ProtocolError{Method: http.MethodPost, Detail: "allocation state differs from request"}
+	}
+	if requested.IsValid() {
+		if result.Address != requested {
+			return Address{}, &bam.ProtocolError{Method: http.MethodPost, Detail: "allocated address differs from request"}
+		}
+	} else if !result.Address.Is4() {
+		return Address{}, &bam.ProtocolError{Method: http.MethodPost, Detail: "next allocation requires an IPv4 address"}
+	}
+	return result, nil
 }

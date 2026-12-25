@@ -18,9 +18,13 @@ zone, err := clientDNS.LookupZone(ctx, viewID, "ops.example.test.")
 if err != nil {
     return err
 }
-host, err := clientDNS.Records(zone.ID).Find(ctx, dns.RecordQuery{
+query, err := dns.NewRecordQuery(dns.RecordSelector{
     Name: "app", Kind: dns.Host,
 })
+if err != nil {
+    return err
+}
+host, err := clientDNS.Records(zone.ID).Find(ctx, query)
 ```
 
 ```go
@@ -79,9 +83,12 @@ other writers. An unset change retains its value; Set(false) and Set(0) are
 explicit updates. The verified TTL schema accepts 0 through 2147483647 seconds.
 Clearing TTL to null is rejected until its inheritance-reset contract is known.
 
-RecordQuery supports name, absolute name, discriminator, generic RR type,
-configuration and linked-record selection. Search is lazy; Find rejects missing
-or ambiguous results. RecordsByIP first resolves an address within a required
+`NewRecordQuery` validates a selector for name, absolute name, discriminator,
+generic RR type, configuration and linked record. `Search(ctx, query, options)`
+is lazy. `Find(ctx, query)` rejects missing or ambiguous results. Use
+`All(ctx, options)` to list without a selector. For a host owner,
+`ContainingZone(ctx, viewID, name)` returns the most specific ordinary zone.
+Both hierarchy lookups bound the search to 1,024 matching zones. RecordsByIP first resolves an address within a required
 configuration and follows its record links, avoiding unsupported nested filters.
 
 RecordsForAddress provides Link, Get and Unlink. Unlink uses the nested

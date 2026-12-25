@@ -212,3 +212,45 @@ func TestMACValue(t *testing.T) {
 		}
 	}
 }
+
+func TestAddresses_ConfirmAllocation(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, response string
+		next           bool
+	}{
+		{"wrong assigned address", `{"id":9,"type":"IPv4Address","address":"192.0.2.10","state":"STATIC"}`, false},
+		{"wrong default state", `{"id":9,"type":"IPv4Address","address":"192.0.2.9","state":"RESERVED"}`, false},
+		{"missing address", `{"id":9,"type":"IPv4Address","state":"STATIC"}`, false},
+		{"missing next address", `{"id":9,"type":"IPv4Address","state":"STATIC"}`, true},
+		{"wrong next family", `{"id":9,"type":"IPv4Address","address":"2001:db8::9","state":"STATIC"}`, true},
+		{"wrong next state", `{"id":9,"type":"IPv4Address","address":"192.0.2.9","state":"UNASSIGNED"}`, true},
+		{"missing next state", `{"id":9,"type":"IPv4Address","address":"192.0.2.9"}`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != http.MethodPost || r.URL.Path != "/api/v2/networks/7/addresses" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				_, _ = fmt.Fprint(w, tt.response)
+			})
+			addresses := client.Addresses(7)
+			var result ipam.Address
+			var err error
+			if tt.next {
+				result, err = addresses.AllocateNext(t.Context(), ipam.NextAddressSpec{})
+			} else {
+				result, err = addresses.Create(t.Context(), ipam.AddressSpec{Address: netip.MustParseAddr("192.0.2.9")})
+			}
+			protocol, ok := errors.AsType[*bam.ProtocolError](err)
+			if !ok || protocol.Method != http.MethodPost || result.ID != 0 || calls.Load() != 1 {
+				t.Fatalf("id = %d, error = %v, requests = %d", result.ID, err, calls.Load())
+			}
+		})
+	}
+}

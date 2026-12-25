@@ -109,6 +109,215 @@ func TestFailedLoginDoesNotInstallCredentials(t *testing.T) {
 	}
 }
 
+func TestClient_LoginRejectsWrappedCredentials(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, delimiter string }{
+		{"carriage return", "\r"},
+		{"line feed", "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			token := base64.StdEncoding.EncodeToString([]byte("test:fixture"))
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" {
+					t.Error("malformed credentials installed")
+				}
+				if r.Method == http.MethodPost {
+					_, _ = fmt.Fprintf(w, `{"id":1,"type":"UserSession","basicAuthenticationCredentials":%q}`,
+						token[:4]+tc.delimiter+token[4:])
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+			_, err := client.Login(t.Context(), "test", "fixture")
+			if _, ok := errors.AsType[*bam.ProtocolError](err); !ok {
+				t.Fatalf("login accepted invalid credential bytes: %v", err)
+			}
+			if err := client.Do(t.Context(), bam.Request{Method: http.MethodGet, Path: "fixtures"}, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestCollection_UpdateRejectsSessionReplacement(t *testing.T) {
+	t.Parallel()
+	var reads, writes atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPatch:
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case http.MethodPost:
+			_, _ = fmt.Fprintf(w, `{"id":2,"type":"UserSession","basicAuthenticationCredentials":%q}`,
+				base64.StdEncoding.EncodeToString([]byte("test:fixture")))
+			return
+		case http.MethodGet:
+			reads.Add(1)
+		default:
+			writes.Add(1)
+		}
+		_, _ = fmt.Fprint(w, `{"id":1,"type":"Fixture"}`)
+	}, bam.WithBasicAuth("test", "fixture"))
+	ctx := t.Context()
+	items := bam.NewCollection[bam.Resource](client, "fixtures")
+	_, err := items.Update(ctx, 1, func(d bam.Document) error {
+		if err := client.Logout(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.Login(ctx, "test", "fixture"); err != nil {
+			t.Fatal(err)
+		}
+		return d.Set("name", "edited")
+	})
+	if !errors.Is(err, bam.ErrSessionChanged) || reads.Load() != 1 || writes.Load() != 0 {
+		t.Fatalf("session replacement during update: err=%v reads=%d writes=%d", err, reads.Load(), writes.Load())
+	}
+}
+
+func TestCollection_AllRejectsSessionChangesBetweenPages(t *testing.T) {
+	t.Parallel()
+	var reads atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if reads.Add(1) == 1 {
+			_, _ = fmt.Fprint(w, `{"count":1,"data":[{"id":1}],"_links":{"next":{"href":"?offset=1"}}}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"count":0,"data":[]}`)
+	}, bam.WithBasicAuth("test", "fixture"))
+	ctx := t.Context()
+	items := bam.NewCollection[bam.Resource](client, "fixtures")
+	all := items.All(ctx, bam.ListOptions{})
+	var terminal error
+	for _, err := range all {
+		if err != nil {
+			terminal = err
+			break
+		}
+		if err := client.Logout(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !errors.Is(terminal, bam.ErrSessionChanged) || reads.Load() != 1 {
+		t.Fatalf("session change did not stop pagination: %v, reads=%d", terminal, reads.Load())
+	}
+	for _, err := range all {
+		t.Fatalf("repeated iterator did not start a fresh query: %v", err)
+	}
+	if reads.Load() != 2 {
+		t.Fatalf("repeated iteration reads=%d", reads.Load())
+	}
+}
+
+func TestClient_BindSession(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}
+	first := testClient(t, handler, bam.WithBearerToken("fixture"))
+	second := testClient(t, handler, bam.WithBearerToken("fixture"))
+	ctx := t.Context()
+	bound := second.BindSession(first.BindSession(ctx))
+	if err := first.Logout(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items := bam.NewCollection[bam.Resource](first, "fixtures")
+	stale := items.BindSession(bound)
+	if err := items.Delete(stale, 1); !errors.Is(err, bam.ErrSessionChanged) {
+		t.Fatalf("rebinding refreshed session: %v", err)
+	}
+	if err := first.Logout(stale); !errors.Is(err, bam.ErrSessionChanged) {
+		t.Fatalf("stale logout: %v", err)
+	}
+	if _, err := first.Login(stale, "test", "fixture"); !errors.Is(err, bam.ErrSessionChanged) {
+		t.Fatalf("stale login: %v", err)
+	}
+	if err := second.Do(bound, bam.Request{Method: http.MethodGet, Path: "fixtures"}, nil); err != nil {
+		t.Fatalf("another client's session change affected a bound request: %v", err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("stale binding allowed a request: calls=%d", calls.Load())
+	}
+}
+
+func TestClient_BindSessionLogoutResult(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status int
+		stale  bool
+	}{
+		{"unauthorized", http.StatusUnauthorized, true},
+		{"unavailable", http.StatusServiceUnavailable, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPatch {
+					w.WriteHeader(tc.status)
+					return
+				}
+				if r.Header.Get("Authorization") == "" {
+					t.Error("missing credentials on retained binding")
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}, bam.WithBearerToken("fixture"))
+			ctx := client.BindSession(t.Context())
+			if err := client.Logout(ctx); err == nil {
+				t.Fatal("expected logout failure")
+			}
+			err := client.Do(ctx, bam.Request{Method: http.MethodGet, Path: "fixtures"}, nil)
+			if tc.stale && !errors.Is(err, bam.ErrSessionChanged) || !tc.stale && err != nil {
+				t.Fatalf("session availability after failed logout: %v", err)
+			}
+		})
+	}
+}
+
+func TestCollection_DeleteBindsBeforeWriteOptions(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}, bam.WithBearerToken("fixture"))
+	items := bam.NewCollection[bam.Resource](client, "fixtures")
+	ctx := t.Context()
+	err := items.Delete(ctx, 1, func(_ http.Header) error {
+		return client.Logout(ctx)
+	})
+	if !errors.Is(err, bam.ErrSessionChanged) || calls.Load() != 1 {
+		t.Fatalf("delete switched sessions: %v, calls=%d", err, calls.Load())
+	}
+}
+
+type marshalBody func() ([]byte, error)
+
+func (f marshalBody) MarshalJSON() ([]byte, error) { return f() }
+
+func TestClient_DoBindsBeforeEncoding(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}, bam.WithBearerToken("fixture"))
+	ctx := t.Context()
+	body := marshalBody(func() ([]byte, error) {
+		return []byte(`{"name":"edited"}`), client.Logout(ctx)
+	})
+	err := client.Do(ctx, bam.Request{Method: http.MethodPost, Path: "fixtures", Body: body}, nil)
+	if !errors.Is(err, bam.ErrSessionChanged) || calls.Load() != 1 {
+		t.Fatalf("request switched sessions: %v, calls=%d", err, calls.Load())
+	}
+}
+
 func TestLogoutRetainsCredentialsUntilServerAccepts(t *testing.T) {
 	var calls atomic.Int32
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {

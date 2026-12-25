@@ -5,6 +5,10 @@
 | Configuration | Administrative container for IP space, DNS views and managed resources. Required scope for unambiguous cross-network IP/MAC lookups. |
 | View / Zone | A DNS namespace within a configuration / a namespace beneath a view or another zone. Ordinary zones and response-policy zones are distinct resource types. |
 | Absolute zone lookup | Resolve an ordinary zone's complete DNS name within a specified view, following matching parent zones. The same name in another view is a different resource. |
+| Containing zone | The unique most specific ordinary zone enclosing the owner in the selected view, including an exact apex match. |
+| Selector / query | Named input fields / the validated immutable predicate created from them. Paging belongs to the search operation. |
+| Host address association | A link between an IP and an existing HostRecord. Removing the link leaves both resources intact. |
+| Submission / observation | A single explicit deployment request / a read of its task. A 202 workflow remains pending. |
 | Resource record | A DNS record in a zone. A host record associates a name with IP addresses; its reverse-record setting controls PTR generation. |
 | Block / Network | An IPv4 or IPv6 address-space container / a resource beneath a block containing individual addresses and DHCP ranges. |
 | Static allocation | An address in `STATIC` state, optionally associated with a MAC. It does not by itself create a DHCP reservation. |

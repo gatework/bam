@@ -3,6 +3,8 @@ package dns_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -205,4 +207,73 @@ func newClient(t *testing.T, server *httptest.Server) *bam.Client {
 	}
 	t.Cleanup(client.CloseIdleConnections)
 	return client
+}
+
+func TestClient_MultiStepSession(t *testing.T) {
+	t.Parallel()
+	const host = `{"id":42,"type":"HostRecord","reverseRecord":true}`
+	update := func(ctx context.Context, client *dns.Client) error {
+		_, err := client.GlobalRecords().Update(ctx, 42, dns.MetadataChanges{Name: bam.Set("updated")})
+		return err
+	}
+	for _, tt := range []struct {
+		name     string
+		logoutOn string
+		response string
+		run      func(context.Context, *dns.Client) error
+	}{
+		{"host before hydration", "/api/v2/resourceRecords/42", host, update},
+		{"host after hydration", "/api/v2/resourceRecords/42/addresses", `{"count":1,"data":[{"id":1,"type":"IPv4Address"}]}`, update},
+		{"address records", "/api/v2/addresses", `{"count":1,"data":[{"id":8,"type":"IPv4Address","address":"192.0.2.8"}]}`, func(ctx context.Context, client *dns.Client) error {
+			for _, err := range client.RecordsByIP(ctx, 7, netip.MustParseAddr("192.0.2.8"), bam.ListOptions{}) {
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}},
+		{"zone hierarchy", "/api/v2/views/7/zones", `{"count":1,"data":[{"id":10,"type":"Zone","absoluteName":"example.test","view":{"id":7}}]}`, func(ctx context.Context, client *dns.Client) error {
+			_, err := client.ContainingZone(ctx, 7, "host.example.test")
+			return err
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// Deliver the first response only after logout has completed.
+			// Later steps must stop before crossing the session boundary.
+			current := make(chan *bam.Client, 1)
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodPatch && r.URL.Path == "/api/v2/sessions/current":
+					w.WriteHeader(http.StatusNoContent)
+				case r.Method == http.MethodGet && r.URL.Path == tt.logoutOn:
+					select {
+					case client := <-current:
+						if err := client.Logout(r.Context()); err != nil {
+							t.Errorf("logout failed: %v", err)
+						}
+					default:
+						t.Error("repeated logout trigger")
+					}
+					_, _ = io.WriteString(w, tt.response)
+				case tt.logoutOn == "/api/v2/resourceRecords/42/addresses" && r.Method == http.MethodGet && r.URL.Path == "/api/v2/resourceRecords/42":
+					_, _ = io.WriteString(w, host)
+				default:
+					t.Errorf("operation crossed session boundary with %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			t.Cleanup(server.Close)
+			raw, err := bam.New(server.URL, bam.WithHTTPClient(server.Client()), bam.WithBearerToken("synthetic-session"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(raw.CloseIdleConnections)
+			current <- raw
+			if err := tt.run(t.Context(), dns.New(raw)); !errors.Is(err, bam.ErrSessionChanged) {
+				t.Fatalf("got %v, want session change", err)
+			}
+		})
+	}
 }

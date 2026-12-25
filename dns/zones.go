@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"net/http"
 	"strings"
 
 	"github.com/gatework/bam"
@@ -23,6 +24,8 @@ type Zone struct {
 	UserDefinedFields    map[string]string `json:"userDefinedFields"`
 }
 
+func (z Zone) resourceType() string { return z.Type }
+
 // Zones supports the documented ordinary zone resource operations.
 type Zones struct {
 	resources resource.Collection[Zone, ZoneSpec, ZoneChanges]
@@ -37,14 +40,13 @@ type ZoneItems struct {
 // It is read-only and returns bam.ErrNotFound or bam.ErrAmbiguous unless exactly
 // one zone matches. Use its ID with Records to create external host records.
 func (c *Client) ExternalHostsZone(ctx context.Context, viewID int64) (Zone, error) {
-	zones := bam.ChildCollection[Zone](c.client, "views", viewID, "zones").
-		WithFilter(bam.Match("type", "ExternalHostsZone"))
-	zone, err := resource.One(zones.All(ctx, bam.ListOptions{Limit: 2}))
+	zones := resource.NewList(bam.ChildCollection[Zone](c.client, "views", viewID, "zones"))
+	zone, err := resource.One(resource.AllOfType(ctx, zones, bam.ListOptions{}, "ExternalHostsZone", Zone.resourceType))
 	if err != nil {
 		return Zone{}, err
 	}
-	if zone.Type != "ExternalHostsZone" {
-		return Zone{}, fmt.Errorf("dns: external host zone lookup returned unexpected type %q", zone.Type)
+	if zone.ID <= 0 || zone.View.ID != 0 && zone.View.ID != viewID {
+		return Zone{}, &bam.ProtocolError{Method: http.MethodGet, Detail: "external host zone identity does not match the selected view"}
 	}
 	return zone, nil
 }
@@ -98,14 +100,16 @@ func (c ZoneChanges) Apply(d bam.Document) error {
 	)
 }
 
-// Page fetches one page within the selected collection scope.
+// Page returns only Zone items from one server page. The next link
+// may be present even when Count is zero. Projections include the type.
 func (z Zones) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Zone], error) {
-	return z.resources.Page(ctx, options)
+	return resource.PageOfType(ctx, z.resources.List, options, "Zone", Zone.resourceType)
 }
 
-// All follows bounded pagination while the caller continues iteration.
+// All selects Zone items across mixed child pages, including the
+// resource type in projected results.
 func (z Zones) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Zone, error] {
-	return z.resources.All(ctx, options)
+	return resource.AllOfType(ctx, z.resources.List, options, "Zone", Zone.resourceType)
 }
 
 // Get reads and validates an existing resource by ID.

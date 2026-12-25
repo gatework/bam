@@ -116,3 +116,43 @@ func TestOptionValueTypesAndValidation(t *testing.T) {
 		t.Error("lease option accepted fractional seconds")
 	}
 }
+
+func TestOptionChanges_EscapedRawOption(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		value bam.Value
+		ok    bool
+	}{
+		{"not text", bam.IntValue(42), false},
+		{"blank", bam.StringValue(" "), false},
+		{"text", bam.StringValue("ignore client-updates;"), true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var reads, writes atomic.Int32
+			client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					reads.Add(1)
+					_, _ = fmt.Fprint(w, `{"id":9,"type":"DHCPv4\u0052awOption","value":"original","unknown":9007199254740993}`)
+					return
+				}
+				writes.Add(1)
+				var body bam.Document
+				if r.Method != http.MethodPut || json.NewDecoder(r.Body).Decode(&body) != nil {
+					t.Error("expected a full PUT")
+					return
+				}
+				if string(body["unknown"]) != "9007199254740993" {
+					t.Error("opaque field lost")
+				}
+				_ = json.NewEncoder(w).Encode(body)
+			})
+			_, err := client.NetworkOptions(7).Update(t.Context(), 9, dhcp.OptionChanges{Value: bam.Set(tt.value)})
+			if reads.Load() != 1 || tt.ok && (err != nil || writes.Load() != 1) || !tt.ok && (err == nil || writes.Load() != 0) {
+				t.Fatalf("error = %v, reads = %d, writes = %d", err, reads.Load(), writes.Load())
+			}
+		})
+	}
+}
