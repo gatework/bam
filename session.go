@@ -25,7 +25,11 @@ func (c *Client) Login(ctx context.Context, username, password string) (Session,
 		return Session{}, err
 	}
 	defer c.unlockSession()
-	if c.credentials() != "" {
+	auth, err := c.credentials(ctx)
+	if err != nil {
+		return Session{}, err
+	}
+	if auth != "" {
 		return Session{}, fmt.Errorf("bam: client is already authenticated; log out before logging in again")
 	}
 	if username == "" || strings.Contains(username, ":") || password == "" {
@@ -43,14 +47,16 @@ func (c *Client) Login(ctx context.Context, username, password string) (Session,
 	if err := c.Do(ctx, Request{Method: http.MethodPost, Path: "sessions", Body: body}, &response); err != nil {
 		return Session{}, err
 	}
+	// DecodeString ignores line breaks, but these bytes are used as an HTTP header.
+	if strings.ContainsAny(response.Credentials, "\r\n") {
+		return Session{}, &ProtocolError{Method: http.MethodPost, Path: apiPath + "/sessions", Detail: "invalid UserSession credentials"}
+	}
 	decoded, err := base64.StdEncoding.DecodeString(response.Credentials)
 	user, token, ok := strings.Cut(string(decoded), ":")
 	if err != nil || !ok || user == "" || token == "" || response.ID <= 0 || response.Type != "UserSession" {
 		return Session{}, &ProtocolError{Method: http.MethodPost, Path: apiPath + "/sessions", Detail: "invalid UserSession credentials or identity"}
 	}
-	c.authMu.Lock()
-	c.authorization = "Basic " + response.Credentials
-	c.authMu.Unlock()
+	c.changeSession("Basic " + response.Credentials)
 	return Session{ID: response.ID, ExpiresAt: response.ExpiresAt}, nil
 }
 
@@ -63,10 +69,14 @@ func (c *Client) Logout(ctx context.Context) error {
 		return err
 	}
 	defer c.unlockSession()
-	if c.credentials() == "" {
+	auth, err := c.credentials(ctx)
+	if err != nil {
+		return err
+	}
+	if auth == "" {
 		return nil
 	}
-	err := c.Do(ctx, Request{
+	err = c.Do(ctx, Request{
 		Method: http.MethodPatch,
 		Path:   "sessions/current",
 		Body: struct {
@@ -75,14 +85,15 @@ func (c *Client) Logout(ctx context.Context) error {
 	}, nil)
 	var apiErr *APIError
 	if err == nil || (errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized) {
-		c.authMu.Lock()
-		c.authorization = ""
-		c.authMu.Unlock()
+		c.changeSession("")
 	}
 	return err
 }
 
 func (c *Client) lockSession(ctx context.Context) error {
+	if err := c.check(); err != nil {
+		return err
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

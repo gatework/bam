@@ -110,16 +110,52 @@ func (c NetworkChanges) Apply(d bam.Document) error {
 	if err := requireIPv4Settings(d, c.Gateway.IsSet() || c.PingBeforeAssignmentEnabled.IsSet() || c.DynamicUpdateEnabled.IsSet() || c.DefaultView.IsSet()); err != nil {
 		return err
 	}
-	if c.Gateway.IsNull() {
-		return fmt.Errorf("ipam: remove a gateway using WithNoGateway")
-	}
-	if gateway, ok := c.Gateway.Value(); ok && !gateway.Is4() {
-		return fmt.Errorf("ipam: gateway must be an ipv4 address")
+	if err := c.checkGateway(d); err != nil {
+		return err
 	}
 	if ref, ok := c.DefaultView.Value(); ok && ref.ID <= 0 {
 		return fmt.Errorf("ipam: default view requires a positive id")
 	}
 	return errors.Join(c.Name.Apply(d, "name"), c.Range.Apply(d, "range"), c.Gateway.Apply(d, "gateway"), c.PingBeforeAssignmentEnabled.Apply(d, "pingBeforeAssignmentEnabled"), c.DynamicUpdateEnabled.Apply(d, "dynamicUpdateEnabled"), c.DefaultView.Apply(d, "defaultView"))
+}
+
+// Validate the resulting pair, including a retained gateway after a resize.
+// Unrelated edits do not require decoding untouched address fields.
+func (c NetworkChanges) checkGateway(d bam.Document) error {
+	if !c.Gateway.IsSet() && !c.Range.IsSet() {
+		return nil
+	}
+	if c.Gateway.IsNull() {
+		return fmt.Errorf("ipam: remove a gateway using WithNoGateway")
+	}
+	gateway, set := c.Gateway.Value()
+	if !set {
+		raw, found := d["gateway"]
+		if !found {
+			return nil
+		}
+		var current *netip.Addr
+		if err := json.Unmarshal(raw, &current); err != nil {
+			return fmt.Errorf("ipam: invalid existing gateway")
+		}
+		if current == nil {
+			return nil
+		}
+		gateway = *current
+	}
+	prefix, set := c.Range.Value()
+	if !set {
+		if err := json.Unmarshal(d["range"], &prefix); err != nil {
+			return fmt.Errorf("ipam: invalid existing network range")
+		}
+		if _, err := prefixFamily(prefix); err != nil {
+			return err
+		}
+	}
+	if !gateway.Is4() || !prefix.Contains(gateway) {
+		return fmt.Errorf("ipam: gateway must be an ipv4 address in the network")
+	}
+	return nil
 }
 
 func prefixFamily(prefix netip.Prefix) (string, error) {

@@ -1,9 +1,27 @@
 package bam
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 )
+
+// ErrUninitializedClient reports an operation on a Client not constructed by New.
+var ErrUninitializedClient = errors.New("bam: client must be constructed with New")
+
+// ErrSessionChanged reports that a session bound with Client.BindSession has
+// changed. No request was sent for the rejected step.
+var ErrSessionChanged = errors.New("bam: client session changed during operation")
+
+// A transport error can include the entire query or other request data.
+// Expose the cause for inspection without formatting it in routine output.
+type transportError struct {
+	operation string
+	cause     error
+}
+
+func (e *transportError) Error() string { return "bam: " + e.operation + " failed" }
+func (e *transportError) Unwrap() error { return e.cause }
 
 // APIError is an HTTP failure. StatusCode is the actual HTTP status, rather than
 // a possibly conflicting status in the response body. Use errors.As to inspect
@@ -43,7 +61,8 @@ func (e *ProtocolError) Unwrap() error { return e.Err }
 
 // AcceptedError reports HTTP 202 without claiming that a requested mutation has
 // completed. Resource contains the complete response, typically a WorkflowRequest.
-// Do not retry the mutation; inspect the pending resource instead.
+// If the receipt is unreadable, Resource is nil and the error chain also contains
+// the read or protocol error. Do not retry the mutation.
 type AcceptedError struct {
 	Resource Document
 	Location string

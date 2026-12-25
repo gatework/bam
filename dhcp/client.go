@@ -16,7 +16,9 @@ func New(client *bam.Client) *Client { return &Client{client: client} }
 // Ranges selects DHCPv4 ranges. Existing IPv6 ranges remain accessible through
 // RawRanges until the DHCPv6 domain model is implemented.
 func (c *Client) Ranges(networkID int64) Ranges {
-	col := bam.ChildCollection[Range](c.client, "networks", networkID, "ranges").WithFilter(bam.Match("type", "IPv4DHCPRange"))
+	// BAM 9.6 can reject a type filter on this child endpoint. The typed
+	// handle selects IPv4 rows locally, including on projected pages.
+	col := bam.ChildCollection[Range](c.client, "networks", networkID, "ranges")
 	return Ranges{resource.NewCollection[Range, RangeSpec, RangeChanges](col, "IPv4DHCPRange")}
 }
 

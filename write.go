@@ -60,6 +60,7 @@ func (c Collection[T]) Update(ctx context.Context, id int64, edit func(Document)
 	if edit == nil {
 		return zero, fmt.Errorf("bam: update requires an edit function")
 	}
+	ctx = c.BindSession(ctx)
 	document, err := c.Document(ctx, id)
 	if err != nil {
 		return zero, err

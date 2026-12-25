@@ -73,6 +73,8 @@ type Role struct {
 	NSRecordTTL   int64         `json:"nsRecordTtl"`
 }
 
+func (r Role) resourceType() string { return r.Type }
+
 // RoleSpec assigns server interfaces to a scope. ViewID supplies the DNS view
 // when assigning a reverse-DNS role to IP space.
 type RoleSpec struct {
@@ -180,18 +182,20 @@ func (c *Client) RoleInterfaces(roleID int64) RoleInterfaces {
 }
 
 func (c *Client) roles(parent string, id int64) Roles {
-	collection := bam.ChildCollection[Role](c.client, parent, id, "deploymentRoles").WithFilter(bam.Match("type", "DNSDeploymentRole"))
+	collection := bam.ChildCollection[Role](c.client, parent, id, "deploymentRoles")
 	return Roles{resource.NewCollection[Role, RoleSpec, RoleChanges](collection, "DNSDeploymentRole")}
 }
 
-// Page fetches one page within the selected collection scope.
+// Page returns only DNSDeploymentRole items from one server page. The next link
+// may be present even when Count is zero. Projections include the type.
 func (r Roles) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Role], error) {
-	return r.resources.Page(ctx, options)
+	return resource.PageOfType(ctx, r.resources.List, options, "DNSDeploymentRole", Role.resourceType)
 }
 
-// All follows bounded pagination while the caller continues iteration.
+// All selects DNSDeploymentRole items across mixed child pages, including the
+// resource type in projected results.
 func (r Roles) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Role, error] {
-	return r.resources.All(ctx, options)
+	return resource.AllOfType(ctx, r.resources.List, options, "DNSDeploymentRole", Role.resourceType)
 }
 
 // Get reads and validates an existing resource by ID.

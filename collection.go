@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -21,13 +22,16 @@ type Collection[T any] struct {
 	err        error
 	filter     Filter
 	isLinked   bool
+	itemTypes  []string
 }
 
 // NewCollection selects a root collection, such as "configurations".
 func NewCollection[T any](client *Client, collection string) Collection[T] {
 	c := Collection[T]{client: client, collection: collection, path: collection}
-	if client == nil || !validCollection(collection) {
-		c.err = fmt.Errorf("bam: collection requires a client and an alphanumeric collection name")
+	if err := client.check(); err != nil {
+		c.err = err
+	} else if !validCollection(collection) {
+		c.err = fmt.Errorf("bam: collection requires an alphanumeric collection name")
 	}
 	return c
 }
@@ -58,6 +62,32 @@ func LinkedCollection[T any](client *Client, parent string, parentID int64, coll
 func (c Collection[T]) WithFilter(filter Filter) Collection[T] {
 	c.filter = And(c.filter, filter)
 	return c
+}
+
+// WithItemTypes restricts single-resource reads, writes and their replies to
+// the given wire types. Delete checks the type by ID first. Page and All may
+// return mixed resources and use separate collection predicates.
+func (c Collection[T]) WithItemTypes(kinds ...string) Collection[T] {
+	if len(kinds) == 0 {
+		return c
+	}
+	c.itemTypes = slices.Clone(kinds)
+	for _, kind := range kinds {
+		if strings.TrimSpace(kind) == "" && c.err == nil {
+			c.err = fmt.Errorf("bam: item types must be nonempty")
+		}
+	}
+	return c
+}
+
+func (c Collection[T]) accepts(kind string) bool {
+	return len(c.itemTypes) == 0 || slices.Contains(c.itemTypes, kind)
+}
+
+// BindSession binds a multi-request operation to the collection's client session.
+// It preserves an existing binding just like Client.BindSession.
+func (c Collection[T]) BindSession(ctx context.Context) context.Context {
+	return c.client.BindSession(ctx)
 }
 
 func validCollection(name string) bool {
@@ -91,6 +121,7 @@ func (c Collection[T]) Create(ctx context.Context, spec any, options ...WriteOpt
 	if err := c.check(); err != nil {
 		return zero, err
 	}
+	ctx = c.BindSession(ctx)
 	data, err := json.Marshal(spec)
 	if err != nil {
 		return zero, fmt.Errorf("bam: encode resource specification: %w", err)
@@ -104,6 +135,9 @@ func (c Collection[T]) Create(ctx context.Context, spec any, options ...WriteOpt
 		if err := json.Unmarshal(raw, &expected.Type); err != nil || strings.TrimSpace(expected.Type) == "" {
 			return zero, fmt.Errorf("bam: resource type must be a nonempty string")
 		}
+	}
+	if !c.accepts(expected.Type) {
+		return zero, fmt.Errorf("bam: unsupported resource specification type")
 	}
 	return c.resource(ctx, http.MethodPost, c.path, json.RawMessage(data), expected, options...)
 }
@@ -119,7 +153,7 @@ func (c Collection[T]) Document(ctx context.Context, id int64) (Document, error)
 	if err := c.client.Do(ctx, Request{Method: http.MethodGet, Path: path}, &document); err != nil {
 		return nil, err
 	}
-	if err := validateResource(document, http.MethodGet, path, Resource{ID: id}); err != nil {
+	if err := c.validateResource(documentIdentity(document), http.MethodGet, path, Resource{ID: id}); err != nil {
 		return nil, err
 	}
 	return document, nil
@@ -135,8 +169,8 @@ func (c Collection[T]) Replace(ctx context.Context, id int64, document Document,
 	if err != nil {
 		return zero, err
 	}
-	var identity Resource
-	if document.Decode(&identity) != nil || identity.ID != id || strings.TrimSpace(identity.Type) == "" {
+	identity := documentIdentity(document)
+	if !c.accepts(identity.Type) || identity.ID != id || strings.TrimSpace(identity.Type) == "" {
 		return zero, fmt.Errorf("bam: replacement requires a complete resource document with matching id and nonempty type")
 	}
 	if err := checkRedacted(document); err != nil {
@@ -153,6 +187,12 @@ func (c Collection[T]) Delete(ctx context.Context, id int64, options ...WriteOpt
 	if err != nil {
 		return err
 	}
+	ctx = c.BindSession(ctx)
+	if len(c.itemTypes) > 0 {
+		if _, err := c.Document(ctx, id); err != nil {
+			return err
+		}
+	}
 	header, err := writeHeaders(options)
 	if err != nil {
 		return err
@@ -161,28 +201,44 @@ func (c Collection[T]) Delete(ctx context.Context, id int64, options ...WriteOpt
 }
 
 func (c Collection[T]) resource(ctx context.Context, method, path string, body any, expected Resource, options ...WriteOption) (T, error) {
-	var result T
-	var document Document
+	ctx = c.BindSession(ctx)
+	var zero, result T
 	header, err := writeHeaders(options)
 	if err != nil {
-		return result, err
+		return zero, err
 	}
-	if err := c.client.Do(ctx, Request{Method: method, Path: path, Body: body, Header: header}, &document); err != nil {
-		return result, err
+	var raw json.RawMessage
+	if err = c.client.Do(ctx, Request{Method: method, Path: path, Body: body, Header: header}, &raw); err != nil {
+		return zero, err
 	}
-	if err := validateResource(document, method, path, expected); err != nil {
-		return result, err
+	var id Resource
+	if err = json.Unmarshal(raw, &id); err != nil {
+		return zero, &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "decode resource identity", Err: err}
 	}
-	if err := document.Decode(&result); err != nil {
-		return result, &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "decode resource", Err: err}
+	if err = c.validateResource(id, method, path, expected); err != nil {
+		return zero, err
+	}
+	if err = json.Unmarshal(raw, &result); err != nil {
+		return zero, &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "decode resource", Err: err}
 	}
 	return result, nil
 }
 
-func validateResource(document Document, method, path string, expected Resource) error {
-	var resource Resource
-	if err := document.Decode(&resource); err != nil || resource.ID <= 0 || strings.TrimSpace(resource.Type) == "" {
-		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "expected a resource with positive id and nonempty type", Err: err}
+// Read the two identity fields without encoding a complete lossless document.
+func documentIdentity(d Document) Resource {
+	var item Resource
+	if json.Unmarshal(d["id"], &item.ID) != nil || json.Unmarshal(d["type"], &item.Type) != nil {
+		return Resource{}
+	}
+	return item
+}
+
+func (c Collection[T]) validateResource(resource Resource, method, path string, expected Resource) error {
+	if resource.ID <= 0 || strings.TrimSpace(resource.Type) == "" {
+		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "expected a resource with positive id and nonempty type"}
+	}
+	if !c.accepts(resource.Type) {
+		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "unexpected resource type"}
 	}
 	if expected.ID != 0 && resource.ID != expected.ID {
 		return &ProtocolError{Method: method, Path: apiPath + "/" + path, Detail: "response resource ID does not match requested ID"}

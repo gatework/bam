@@ -82,7 +82,7 @@ func (c Collection[T]) Page(ctx context.Context, options ListOptions) (Page[T], 
 }
 
 // All lazily walks HAL next links. Breaking the range stops further requests;
-// no goroutine is created. Iteration can be repeated, starting a fresh query.
+// no goroutine is created. Each iteration starts a fresh query bound to one session.
 // A changing server collection is not a snapshot; use stable ordering when
 // appropriate. Authentication is never forwarded outside the configured origin.
 func (c Collection[T]) All(ctx context.Context, options ListOptions) iter.Seq2[T, error] {
@@ -94,6 +94,7 @@ func (c Collection[T]) All(ctx context.Context, options ListOptions) iter.Seq2[T
 			yield(zero, err)
 			return
 		}
+		ctx := c.BindSession(ctx)
 		query, err := options.query()
 		if err != nil {
 			yield(zero, err)
@@ -126,15 +127,16 @@ func (c Collection[T]) All(ctx context.Context, options ListOptions) iter.Seq2[T
 			if !yieldPage(ctx, page.Data, yield) {
 				return
 			}
-			next := page.Links["next"].Href
-			if next == "" {
+			next, ok := page.Links["next"]
+			if !ok {
 				return
 			}
-			current, err = c.nextURL(current, next, query)
+			target, err := c.nextURL(current, next.Href, query)
 			if err != nil {
-				yield(zero, err)
+				yield(zero, &ProtocolError{Method: http.MethodGet, Path: current.Path, Detail: "invalid pagination link", Err: err})
 				return
 			}
+			current = target
 		}
 	}
 }
@@ -153,6 +155,9 @@ func (c Collection[T]) page(ctx context.Context, path string, query url.Values) 
 	}
 	if raw.Count == nil || *raw.Count < 0 || raw.Data == nil || *raw.Count != len(raw.Data) {
 		return badPage("collection requires count matching its data array", nil)
+	}
+	if next, ok := raw.Links["next"]; ok && strings.TrimSpace(next.Href) == "" {
+		return badPage("collection next link requires a nonempty href", nil)
 	}
 	page := Page[T]{Count: *raw.Count, Data: make([]T, len(raw.Data)), Links: raw.Links}
 	for i, item := range raw.Data {
@@ -178,7 +183,10 @@ func (c Collection[T]) nextURL(current *url.URL, href string, original url.Value
 	if next.Path != current.Path {
 		return nil, fmt.Errorf("bam: pagination link changed the collection scope")
 	}
-	query := next.Query()
+	query, err := url.ParseQuery(next.RawQuery)
+	if err != nil {
+		return nil, fmt.Errorf("bam: invalid pagination query")
+	}
 	for _, key := range []string{"filter", "fields", "orderBy"} {
 		if actual, ok := query[key]; ok && !slices.Equal(actual, original[key]) {
 			return nil, fmt.Errorf("bam: pagination link changed query field %s", key)

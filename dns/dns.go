@@ -30,13 +30,13 @@ func (c *Client) GlobalViews() ViewItems {
 // zones and response-policy zones have separate query entry points.
 func (c *Client) Zones(viewID int64) Zones {
 	return Zones{resource.NewCollection[Zone, ZoneSpec, ZoneChanges](
-		bam.ChildCollection[Zone](c.client, "views", viewID, "zones").WithFilter(bam.Match("type", "Zone")), "Zone")}
+		bam.ChildCollection[Zone](c.client, "views", viewID, "zones"), "Zone")}
 }
 
 // Subzones selects ordinary zones directly beneath another zone.
 func (c *Client) Subzones(zoneID int64) Zones {
 	return Zones{resource.NewCollection[Zone, ZoneSpec, ZoneChanges](
-		bam.ChildCollection[Zone](c.client, "zones", zoneID, "zones").WithFilter(bam.Match("type", "Zone")), "Zone")}
+		bam.ChildCollection[Zone](c.client, "zones", zoneID, "zones"), "Zone")}
 }
 
 // GlobalZones selects existing ordinary zones across views.

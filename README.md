@@ -4,11 +4,17 @@ A standard-library-only Go client for BlueCat Address Manager **RESTful v2**.
 Requires Go 1.26 or later. There is no SOAP or
 REST v1 compatibility layer.
 
-Install:
+The latest published release is installed with the following command.
 
 ```sh
-go get github.com/gatework/bam@v0.4.2
+go get github.com/gatework/bam@v0.5.0
 ```
+
+Version `v0.5.0` changes record and address queries. Review the
+[migration from v0.4.2](docs/migration-after-v0.4.2.md) and the
+[SDK and operator boundaries](docs/adr/0004-queries-and-host-operations.md).
+Run `go test . -run '^Example_host$' -v` for a synthetic allocation, HostRecord
+creation and association readback.
 
 Version `v0.4.0` makes handle implementations private and adds immutable option
 queries. Existing handle method signatures and HTTP contracts are retained;
@@ -42,6 +48,10 @@ Create a shared client with `bam.New("https://bam.example")`, then authenticate
 using `client.Login(ctx, username, password)`. An existing v2 token can be supplied
 with `bam.WithBasicAuth(username, apiToken)`; `bam.WithBearerToken(token)` supports
 externally managed OAuth credentials. Credentials are isolated per client.
+
+Requests and session operations on a zero-value client return
+`bam.ErrUninitializedClient`. Check it with `errors.Is`. Calling
+`CloseIdleConnections` on an uninitialized client is safe.
 
 All network operations take a caller-owned context. Logout changes the remote
 session; `CloseIdleConnections` only closes idle connections. Use a separate,
@@ -148,8 +158,11 @@ wait does not cancel the server task. Existing appliance dynamic-update and inst
 deployment settings can still cause writes to take effect immediately; the client
 does not silently rewrite those settings.
 
-HTTP 202 returns `*bam.AcceptedError` with the pending workflow resource; do not
-resubmit the mutation. HTTP failures use `*bam.APIError`; malformed success
+HTTP 202 retains `*bam.AcceptedError` even when the workflow body cannot be
+decoded. Inspect it first and reconcile before any further mutation. Binding a
+multi-step operation with `client.BindSession(ctx)` stops follow-up requests after
+a session change. A custom transport must never replay a mutation. The SDK blocks
+both standard idempotency headers on writes. HTTP failures use `*bam.APIError`; malformed success
 responses use `*bam.ProtocolError`. Inspect errors with `errors.Is` / `errors.As`.
 
 ## Verification and release
@@ -175,4 +188,4 @@ live appliance acceptance or publication of a new version.
 
 ## Development
 
-Run `make check` to use the published go-standards v1.0.2 lint, formatting, architecture, race and vulnerability gates, plus module verification, build and workflow checks. These development tools are not runtime module dependencies.
+Run `make check` to use the published go-standards v1.2.0 lint, formatting, architecture, race and vulnerability gates, plus module verification, build and workflow checks. These development tools are not runtime module dependencies.

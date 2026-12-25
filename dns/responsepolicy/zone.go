@@ -23,6 +23,8 @@ type Zone struct {
 	Policy        bam.Reference `json:"responsePolicy"`
 }
 
+func (z Zone) resourceType() string { return z.Type }
+
 // ZoneSpec creates a LOCAL response-policy zone. External security feed
 // subscription and licensing are outside this local-policy interface.
 type ZoneSpec struct {
@@ -88,7 +90,7 @@ type ZoneItems struct {
 
 // Zones selects local response policy zones under the DNS view.
 func (c *Client) Zones(viewID int64) Zones {
-	collection := bam.ChildCollection[Zone](c.client, "views", viewID, "zones").WithFilter(bam.Match("type", "ResponsePolicyZone"))
+	collection := bam.ChildCollection[Zone](c.client, "views", viewID, "zones")
 	return Zones{resource.NewCollection[Zone, ZoneSpec, ZoneChanges](collection, "ResponsePolicyZone")}
 }
 
@@ -98,14 +100,16 @@ func (c *Client) GlobalZones() ZoneItems {
 	return ZoneItems{resource.NewItems[Zone, ZoneChanges](collection, "ResponsePolicyZone")}
 }
 
-// Page fetches one page within the selected collection scope.
+// Page returns only ResponsePolicyZone items from one server page. The next link
+// may be present even when Count is zero. Projections include the type.
 func (z Zones) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Zone], error) {
-	return z.resources.Page(ctx, options)
+	return resource.PageOfType(ctx, z.resources.List, options, "ResponsePolicyZone", Zone.resourceType)
 }
 
-// All follows bounded pagination while the caller continues iteration.
+// All selects ResponsePolicyZone items across mixed child pages, including the
+// resource type in projected results.
 func (z Zones) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Zone, error] {
-	return z.resources.All(ctx, options)
+	return resource.AllOfType(ctx, z.resources.List, options, "ResponsePolicyZone", Zone.resourceType)
 }
 
 // Get reads and validates an existing resource by ID.

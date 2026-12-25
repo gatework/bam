@@ -57,10 +57,11 @@ func TestOrdinaryZoneQueriesKeepTypeAndParentScope(t *testing.T) {
 					return
 				}
 				filter := r.URL.Query().Get("filter")
-				for _, required := range []string{`type:eq("Zone")`, `name:eq("example.test")`} {
-					if !strings.Contains(filter, required) {
-						t.Errorf("filter %q missing %q", filter, required)
-					}
+				if !strings.Contains(filter, `name:eq("example.test")`) {
+					t.Errorf("filter %q lost the caller's selection", filter)
+				}
+				if global := tt.path == "/api/v2/zones"; strings.Contains(filter, `type:eq("Zone")`) != global {
+					t.Errorf("unexpected type predicate for %s: %q", tt.path, filter)
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = io.WriteString(w, `{"count":0,"data":[]}`)
@@ -80,7 +81,7 @@ func TestExternalHostsZoneLookup(t *testing.T) {
 		name, body string
 		wantError  error
 	}{
-		{"found", `{"count":1,"data":[{"id":77,"type":"ExternalHostsZone","view":{"id":22}}]}`, nil},
+		{"found", `{"count":3,"data":[{"id":11,"type":"Zone"},{"id":77,"type":"ExternalHostsZone","view":{"id":22}},{"id":12,"type":"ResponsePolicyZone"}]}`, nil},
 		{"missing", `{"count":0,"data":[]}`, bam.ErrNotFound},
 		{"ambiguous", `{"count":2,"data":[{"id":77,"type":"ExternalHostsZone"},{"id":78,"type":"ExternalHostsZone"}]}`, bam.ErrAmbiguous},
 	}
@@ -94,7 +95,7 @@ func TestExternalHostsZoneLookup(t *testing.T) {
 					return
 				}
 				query := r.URL.Query()
-				if !strings.Contains(query.Get("filter"), `type:eq("ExternalHostsZone")`) || query.Get("limit") != "2" {
+				if query.Has("filter") {
 					t.Errorf("external zone query = %v", query)
 				}
 				w.Header().Set("Content-Type", "application/json")

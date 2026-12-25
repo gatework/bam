@@ -74,6 +74,13 @@ func TestCollectionUpdateRejectsUnsafeReplacement(t *testing.T) {
 		edit       func(bam.Document) error
 	}{
 		{"redacted", `{"id":7,"type":"Fixture","_redactedFields":["name"]}`, func(bam.Document) error { return nil }},
+		{"malformed redaction before edit", `{"id":7,"type":"Fixture","_redactedFields":{}}`, func(d bam.Document) error {
+			delete(d, "_redactedFields")
+			return nil
+		}},
+		{"malformed redaction after edit", `{"id":7,"type":"Fixture","_redactedFields":[]}`, func(d bam.Document) error {
+			return d.Set("_redactedFields", false)
+		}},
 		{"redaction removed by edit", `{"id":7,"type":"Fixture","_redactedFields":["name"]}`, func(d bam.Document) error { delete(d, "_redactedFields"); return nil }},
 		{"redaction added by edit", `{"id":7,"type":"Fixture"}`, func(d bam.Document) error { return d.Set("_redactedFields", []string{"name"}) }},
 		{"different type", `{"id":7,"type":"Fixture"}`, func(d bam.Document) error { return d.Set("type", "Other") }},

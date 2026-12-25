@@ -200,14 +200,15 @@ type RangeItems struct {
 	resources resource.Items[Range, RangeChanges]
 }
 
-// Page fetches one page within the selected collection scope.
+// Page returns the IPv4 rows on one server page. A page with no IPv4
+// rows can still have a next link. Projections include the resource type.
 func (r Ranges) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Range], error) {
-	return r.resources.Page(ctx, options)
+	return resource.PageOfType(ctx, r.resources.List, options, "IPv4DHCPRange", rangeType)
 }
 
-// All follows bounded pagination while the caller continues iteration.
+// All follows bounded pagination and selects IPv4 ranges on each page.
 func (r Ranges) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Range, error] {
-	return r.resources.All(ctx, options)
+	return resource.AllOfType(ctx, r.resources.List, options, "IPv4DHCPRange", rangeType)
 }
 
 // Get reads and validates an existing resource by ID.
@@ -264,3 +265,5 @@ func (r RangeItems) Update(ctx context.Context, id int64, changes RangeChanges, 
 func (r RangeItems) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
 	return r.resources.Delete(ctx, id, options...)
 }
+
+func rangeType(item Range) string { return item.Type }

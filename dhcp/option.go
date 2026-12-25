@@ -142,18 +142,23 @@ func (c OptionChanges) Apply(d bam.Document) error {
 	if c.Value.IsNull() {
 		return fmt.Errorf("dhcp: option value cannot be cleared; delete the override to restore inheritance")
 	}
-	if value, ok := c.Value.Value(); ok && (value.IsZero() || value.IsNull()) {
-		return fmt.Errorf("dhcp: a non-null option value is required")
+	if value, ok := c.Value.Value(); ok {
+		if value.IsZero() || value.IsNull() {
+			return fmt.Errorf("dhcp: a non-null option value is required")
+		}
+		var kind string
+		if err := json.Unmarshal(d["type"], &kind); err != nil || kind == "" {
+			return fmt.Errorf("dhcp: option value change requires a resource type")
+		}
+		if kind == "DHCPv4RawOption" {
+			var text string
+			if err := value.Decode(&text); err != nil || strings.TrimSpace(text) == "" {
+				return fmt.Errorf("dhcp: raw option requires a nonempty string value")
+			}
+		}
 	}
 	if scope, ok := c.ServerScope.Value(); ok && scope.ID <= 0 {
 		return fmt.Errorf("dhcp: server scope requires a positive id")
-	}
-	if string(d["type"]) == `"DHCPv4RawOption"` && c.Value.IsSet() {
-		value, _ := c.Value.Value()
-		var text string
-		if err := value.Decode(&text); err != nil || strings.TrimSpace(text) == "" {
-			return fmt.Errorf("dhcp: raw option requires a nonempty string value")
-		}
 	}
 	return errors.Join(c.Value.Apply(d, "value"), c.ServerScope.Apply(d, "serverScope"))
 }

@@ -1,6 +1,7 @@
 package bam
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -12,17 +13,23 @@ import (
 
 const apiPath = "/api/v2"
 
-// Client owns an independent authentication session. It is safe for concurrent
+// Client owns an independent authentication session. Construct it with New.
+// Operations on a zero Client return ErrUninitializedClient. It is safe for concurrent
 // requests. Login and Logout serialize session changes; in-flight requests may
 // still be using the previous credentials when Logout completes.
 type Client struct {
 	baseURL       *url.URL
 	http          *http.Client
 	responseLimit int64
-	authMu        sync.RWMutex
-	authorization string
 	sessionGate   chan struct{}
+
+	authMu        sync.RWMutex // protects authorization and generation as a pair
+	authorization string
+	generation    uint64
 }
+
+// The gate identifies a client without retaining its credentials in a context.
+type sessionKey struct{ gate chan struct{} }
 
 type settings struct {
 	http          *http.Client
@@ -74,7 +81,7 @@ func New(endpoint string, options ...Option) (*Client, error) {
 }
 
 // WithHTTPClient copies the supplied client without modifying it. Its transport
-// must be safe for concurrent use. Gobam owns the timeout, redirect and cookie
+// must be safe for concurrent use. The client owns the timeout, redirect and cookie
 // policies; use WithTimeout to change the timeout.
 func WithHTTPClient(client *http.Client) Option {
 	return func(s *settings) error {
@@ -138,10 +145,51 @@ func setAuthorization(s *settings, value string) error {
 }
 
 // CloseIdleConnections closes idle transport connections; it does not log out.
-func (c *Client) CloseIdleConnections() { c.http.CloseIdleConnections() }
+func (c *Client) CloseIdleConnections() {
+	if c != nil && c.http != nil {
+		c.http.CloseIdleConnections()
+	}
+}
 
-func (c *Client) credentials() string {
+// BindSession binds a sequence of requests to this client's current session.
+// Subsequent requests using the returned context fail with ErrSessionChanged
+// if the session changes, even when the same credentials are installed again.
+// Binding is idempotent for each client and does not block Login or Logout.
+// Requests already in flight may finish with their original credentials.
+func (c *Client) BindSession(ctx context.Context) context.Context {
+	if c == nil || c.sessionGate == nil || ctx == nil {
+		return ctx
+	}
+	key := sessionKey{gate: c.sessionGate}
+	if ctx.Value(key) != nil {
+		return ctx
+	}
+	c.authMu.RLock()
+	generation := c.generation
+	c.authMu.RUnlock()
+	return context.WithValue(ctx, key, generation)
+}
+
+func (c *Client) check() error {
+	if c == nil || c.baseURL == nil || c.http == nil || c.sessionGate == nil {
+		return ErrUninitializedClient
+	}
+	return nil
+}
+
+func (c *Client) credentials(ctx context.Context) (string, error) {
+	generation, bound := ctx.Value(sessionKey{gate: c.sessionGate}).(uint64)
 	c.authMu.RLock()
 	defer c.authMu.RUnlock()
-	return c.authorization
+	if bound && generation != c.generation {
+		return "", ErrSessionChanged
+	}
+	return c.authorization, nil
+}
+
+func (c *Client) changeSession(authorization string) {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	c.authorization = authorization
+	c.generation++
 }

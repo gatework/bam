@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"net/http"
 	"reflect"
 
 	"github.com/gatework/bam"
@@ -50,6 +51,8 @@ func (r RecordItems) Update(ctx context.Context, id int64, changes RecordChanges
 	if changes == nil || reflect.ValueOf(changes).Kind() == reflect.Pointer && reflect.ValueOf(changes).IsNil() {
 		return Record{}, fmt.Errorf("dns: record changes cannot be nil")
 	}
+	// Address hydration inside the edit callback must share the GET/PUT session.
+	ctx = r.client.BindSession(ctx)
 	return resource.CollectionOf(r.resources.List).Update(ctx, id, func(document bam.Document) error {
 		var kind RecordKind
 		if err := json.Unmarshal(document["type"], &kind); err != nil {
@@ -67,8 +70,13 @@ func (r RecordItems) Update(ctx context.Context, id int64, changes RecordChanges
 		if kind != Host {
 			return nil
 		}
-		if _, ok := document["reverseRecord"]; !ok {
-			return fmt.Errorf("dns: complete host representation is missing reverse record setting")
+		var reverse *bool
+		if err := json.Unmarshal(document["reverseRecord"], &reverse); err != nil || reverse == nil {
+			return &bam.ProtocolError{
+				Method: http.MethodGet,
+				Detail: "host representation requires a boolean reverse record setting",
+				Err:    err,
+			}
 		}
 		if change, ok := changes.(interface{ changesAddresses() bool }); ok && change.changesAddresses() {
 			return nil
@@ -128,8 +136,8 @@ func (r Records) Delete(ctx context.Context, id int64, options ...bam.WriteOptio
 }
 
 // Search retrieves matching records lazily.
-func (r Records) Search(ctx context.Context, query RecordQuery) iter.Seq2[Record, error] {
-	return r.items.Search(ctx, query)
+func (r Records) Search(ctx context.Context, query RecordQuery, options bam.ListOptions) iter.Seq2[Record, error] {
+	return r.items.Search(ctx, query, options)
 }
 
 // Find requires exactly one matching record.

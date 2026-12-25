@@ -3,6 +3,7 @@ package dns_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -206,5 +207,86 @@ func TestRecordCreateReadUpdateDelete(t *testing.T) {
 	want := []string{"POST /api/v2/zones/33/resourceRecords", "GET /api/v2/resourceRecords/77", "GET /api/v2/resourceRecords/77", "PUT /api/v2/resourceRecords/77", "DELETE /api/v2/resourceRecords/77"}
 	if !reflect.DeepEqual(sequence, want) {
 		t.Fatalf("requests = %v, want %v", sequence, want)
+	}
+}
+
+func TestRecordItems_Update_HostRequiresBoolean(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		setting string
+		changes dns.RecordChanges
+		valid   bool
+	}{
+		{"missing", "", dns.MetadataChanges{}, false},
+		{"null", "null", dns.MetadataChanges{}, false},
+		{"number", "0", dns.HostChanges{Addresses: bam.Set([]netip.Addr{netip.MustParseAddr("192.0.2.9")})}, false},
+		{"string", `"false"`, dns.MetadataChanges{}, false},
+		{"retain false", "false", dns.MetadataChanges{Name: bam.Set("new")}, true},
+		{"explicit false", "null", dns.HostChanges{ReverseRecord: bam.Set(false)}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var extra atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/v2/resourceRecords/7":
+					setting := ""
+					if tt.setting != "" {
+						setting = `,"reverseRecord":` + tt.setting
+					}
+					_, _ = io.WriteString(w, `{"id":7,"type":"HostRecord","name":"host"`+setting+`}`)
+				case "GET /api/v2/resourceRecords/7/addresses":
+					extra.Add(1)
+					_, _ = io.WriteString(w, `{"count":1,"data":[{"id":1,"type":"IPv4Address"}]}`)
+				case "PUT /api/v2/resourceRecords/7":
+					extra.Add(1)
+					var body bam.Document
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || string(body["reverseRecord"]) != "false" {
+						t.Errorf("reverseRecord=%s err=%v", body["reverseRecord"], err)
+					}
+					_ = json.NewEncoder(w).Encode(body)
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			t.Cleanup(server.Close)
+			records := dns.New(newClient(t, server)).GlobalRecords()
+			_, err := records.Update(t.Context(), 7, tt.changes)
+			if tt.valid {
+				if err != nil || extra.Load() != 2 {
+					t.Fatalf("unexpected reads/writes=%d err=%v", extra.Load(), err)
+				}
+			} else if err == nil || extra.Load() != 0 {
+				t.Fatalf("invalid host allowed further requests=%d err=%v", extra.Load(), err)
+			}
+		})
+	}
+}
+
+func TestRecords_Update_AddressPageFailure(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v2/resourceRecords/7":
+			_, _ = io.WriteString(w, `{"id":7,"type":"HostRecord","reverseRecord":true}`)
+		case "GET /api/v2/resourceRecords/7/addresses":
+			if r.URL.Query().Get("offset") == "1" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = io.WriteString(w, `{"count":1,"data":[{"id":1,"type":"IPv4Address"}],"_links":{"next":{"href":"?offset=1"}}}`)
+		default:
+			t.Errorf("incomplete association set reached %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(server.Close)
+	_, err := dns.New(newClient(t, server)).Records(2).Update(t.Context(), 7, dns.MetadataChanges{Name: bam.Set("new")})
+	if api, ok := errors.AsType[*bam.APIError](err); !ok || api.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("error=%v", err)
 	}
 }

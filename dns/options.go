@@ -42,7 +42,10 @@ type OptionSpec struct {
 
 // MarshalJSON validates and encodes the RESTful v2 JSON representation.
 func (s OptionSpec) MarshalJSON() ([]byte, error) {
-	if (strings.TrimSpace(s.Name) == "") == (s.Definition == nil) {
+	if s.Name != "" && strings.TrimSpace(s.Name) == "" {
+		return nil, fmt.Errorf("dns: option name cannot be blank")
+	}
+	if (s.Name == "") == (s.Definition == nil) {
 		return nil, fmt.Errorf("dns: option requires either a name or a positive definition id")
 	}
 	if s.Definition != nil && s.Definition.ID <= 0 {
