@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.6.0
+
+- **Breaking** Select a global handle for ID-based operations on mutable
+  child resources. See the [migration guide](https://github.com/gatework/bam/blob/v0.6.0/docs/migration-after-v0.5.0.md).
+- Add `GlobalReservations`, `DocumentWithETag`, `WithIfMatch` and `IsStrongETag`.
+  Keep authentication and conditional headers isolated per request.
+- Validate the identity and range of unique IPAM prefix and DHCP range results.
+- Reject partial HTTP 206 responses and invalid UTF-8 before decoding JSON.
+  Stop pagination on malformed limits or offsets that repeat or move backwards.
+- Give each default client its own connection pool. Callers remain responsible
+  for closing idle connections in transports they provide.
+
 ## v0.5.0
 
 - **Breaking** Replace mutable DNS record and IPAM address query literals with

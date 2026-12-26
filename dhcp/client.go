@@ -1,6 +1,8 @@
 package dhcp
 
 import (
+	"encoding/json"
+
 	"github.com/gatework/bam"
 	"github.com/gatework/bam/internal/resource"
 	"github.com/gatework/bam/ipam"
@@ -19,7 +21,7 @@ func (c *Client) Ranges(networkID int64) Ranges {
 	// BAM 9.6 can reject a type filter on this child endpoint. The typed
 	// handle selects IPv4 rows locally, including on projected pages.
 	col := bam.ChildCollection[Range](c.client, "networks", networkID, "ranges")
-	return Ranges{resource.NewCollection[Range, RangeSpec, RangeChanges](col, "IPv4DHCPRange")}
+	return Ranges{resource.NewCollection[Range, RangeSpec](col, "IPv4DHCPRange")}
 }
 
 // GlobalRanges selects existing DHCPv4 ranges by global resource ID.
@@ -35,13 +37,19 @@ func (c *Client) RawRanges(networkID int64) bam.Collection[bam.Document] {
 // Reservations selects DHCPv4 reservations under the network.
 func (c *Client) Reservations(networkID int64) Reservations {
 	col := bam.ChildCollection[ipam.Address](c.client, "networks", networkID, "addresses").WithFilter(bam.And(bam.Match("type", "IPv4Address"), bam.Match("state", string(ipam.StateDHCPReserved))))
-	return Reservations{resource.NewList(col)}
+	return Reservations{resources: resource.NewCollection[ipam.Address, json.Marshaler](col)}
+}
+
+// GlobalReservations selects existing DHCPv4 bindings by global address ID.
+// Each operation verifies the DHCP_RESERVED state before exposing or editing a binding.
+func (c *Client) GlobalReservations() ReservationItems {
+	return ReservationItems{addresses: bam.NewCollection[ipam.Address](c.client, "addresses")}
 }
 
 // MACPools selects MAC pools under the configuration.
 func (c *Client) MACPools(configurationID int64) MACPools {
 	col := bam.ChildCollection[MACPool](c.client, "configurations", configurationID, "macPools").WithFilter(bam.Match("type", "MACPool"))
-	return MACPools{resource.NewCollection[MACPool, MACPoolSpec, MACPoolChanges](col, "MACPool")}
+	return MACPools{resource.NewCollection[MACPool, MACPoolSpec](col, "MACPool")}
 }
 
 // GlobalMACPools selects existing MAC pools by global resource ID.
@@ -52,7 +60,7 @@ func (c *Client) GlobalMACPools() MACPoolItems {
 
 // MACMembers selects MAC membership relationships in the pool.
 func (c *Client) MACMembers(poolID int64) MACMembers {
-	return MACMembers{resource.NewList(bam.LinkedCollection[ipam.MACAddress](c.client, "macPools", poolID, "macAddresses"))}
+	return MACMembers{resources: bam.LinkedCollection[ipam.MACAddress](c.client, "macPools", poolID, "macAddresses")}
 }
 
 // ConfigurationOptions selects deployment options directly beneath the supplied configuration.
@@ -118,10 +126,10 @@ func (c *Client) RoleInterfaces(id int64) RoleInterfaces {
 
 func (c *Client) options(parent string, id int64) Options {
 	col := bam.ChildCollection[Option](c.client, parent, id, "deploymentOptions").WithFilter(optionFilter())
-	return Options{resource.NewCollection[Option, OptionSpec, OptionChanges](col, "DHCPv4ClientOption", "DHCPv4ServiceOption", "DHCPv4RawOption")}
+	return Options{resource.NewCollection[Option, OptionSpec](col, "DHCPv4ClientOption", "DHCPv4ServiceOption", "DHCPv4RawOption")}
 }
 
 func (c *Client) roles(parent string, id int64) Roles {
 	col := bam.ChildCollection[Role](c.client, parent, id, "deploymentRoles").WithFilter(bam.Match("type", "DHCPDeploymentRole"))
-	return Roles{resource.NewCollection[Role, RoleSpec, RoleChanges](col, "DHCPDeploymentRole")}
+	return Roles{resource.NewCollection[Role, RoleSpec](col, "DHCPDeploymentRole")}
 }

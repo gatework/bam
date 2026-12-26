@@ -75,13 +75,17 @@ func (q RecordQuery) IsValid() bool { return q.filter.String() != "" }
 // Search lazily retrieves records matching both query and any additional
 // list predicates. An unset query yields one error without making a request.
 func (r RecordItems) Search(ctx context.Context, query RecordQuery, options bam.ListOptions) iter.Seq2[Record, error] {
+	return searchRecords(ctx, resource.NewList(r.resources), query, options)
+}
+
+func searchRecords(ctx context.Context, records resource.List[Record], query RecordQuery, options bam.ListOptions) iter.Seq2[Record, error] {
 	if !query.IsValid() {
 		return func(yield func(Record, error) bool) {
 			yield(Record{}, fmt.Errorf("dns: record query is unset; use NewRecordQuery"))
 		}
 	}
 	options.Where = bam.And(query.filter, options.Where)
-	return r.All(ctx, options)
+	return records.All(ctx, options)
 }
 
 // Find requires exactly one matching record across the entire selection.

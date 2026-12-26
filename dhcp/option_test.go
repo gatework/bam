@@ -59,13 +59,13 @@ func TestOptionOverrideLifecycle(t *testing.T) {
 	if _, err := options.Create(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := options.Update(ctx, 8, dhcp.OptionChanges{Value: bam.Set(bam.StringsValue()), ServerScope: bam.Clear[bam.Reference]()}); err != nil {
+	if _, err := client.GlobalOptions().Update(ctx, 8, dhcp.OptionChanges{Value: bam.Set(bam.StringsValue()), ServerScope: bam.Clear[bam.Reference]()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := options.Update(ctx, 8, dhcp.OptionChanges{Value: bam.Clear[bam.Value]()}); err == nil {
+	if _, err := client.GlobalOptions().Update(ctx, 8, dhcp.OptionChanges{Value: bam.Clear[bam.Value]()}); err == nil {
 		t.Error("clearing an option value cannot restore inheritance")
 	}
-	if err := options.RestoreInheritance(ctx, 8); err != nil {
+	if err := client.GlobalOptions().RestoreInheritance(ctx, 8); err != nil {
 		t.Fatal(err)
 	}
 	if mutations.Load() != 3 {
@@ -149,7 +149,7 @@ func TestOptionChanges_EscapedRawOption(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(body)
 			})
-			_, err := client.NetworkOptions(7).Update(t.Context(), 9, dhcp.OptionChanges{Value: bam.Set(tt.value)})
+			_, err := client.GlobalOptions().Update(t.Context(), 9, dhcp.OptionChanges{Value: bam.Set(tt.value)})
 			if reads.Load() != 1 || tt.ok && (err != nil || writes.Load() != 1) || !tt.ok && (err == nil || writes.Load() != 0) {
 				t.Fatalf("error = %v, reads = %d, writes = %d", err, reads.Load(), writes.Load())
 			}

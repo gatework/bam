@@ -185,9 +185,10 @@ func TestRecordCreateReadUpdateDelete(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	records := dns.New(newClient(t, server)).Records(33)
+	client := dns.New(newClient(t, server))
+	records := client.GlobalRecords()
 	ctx := context.Background()
-	created, err := records.Create(ctx, dns.AliasRecordSpec{Name: "www", LinkedRecord: dns.RecordTarget{ID: 42}})
+	created, err := client.Records(33).Create(ctx, dns.AliasRecordSpec{Name: "www", LinkedRecord: dns.RecordTarget{ID: 42}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +286,7 @@ func TestRecords_Update_AddressPageFailure(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	_, err := dns.New(newClient(t, server)).Records(2).Update(t.Context(), 7, dns.MetadataChanges{Name: bam.Set("new")})
+	_, err := dns.New(newClient(t, server)).GlobalRecords().Update(t.Context(), 7, dns.MetadataChanges{Name: bam.Set("new")})
 	if api, ok := errors.AsType[*bam.APIError](err); !ok || api.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("error=%v", err)
 	}

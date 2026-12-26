@@ -28,7 +28,7 @@ func (z Zone) resourceType() string { return z.Type }
 
 // Zones supports the documented ordinary zone resource operations.
 type Zones struct {
-	resources resource.Collection[Zone, ZoneSpec, ZoneChanges]
+	resources resource.Collection[Zone, ZoneSpec]
 }
 
 // ZoneItems reads and modifies existing ordinary zones across views.
@@ -110,26 +110,6 @@ func (z Zones) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Zone
 // resource type in projected results.
 func (z Zones) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Zone, error] {
 	return resource.AllOfType(ctx, z.resources.List, options, "Zone", Zone.resourceType)
-}
-
-// Get reads and validates an existing resource by ID.
-func (z Zones) Get(ctx context.Context, id int64) (Zone, error) {
-	return z.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (z Zones) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return z.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (z Zones) Update(ctx context.Context, id int64, changes ZoneChanges, options ...bam.WriteOption) (Zone, error) {
-	return z.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (z Zones) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return z.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

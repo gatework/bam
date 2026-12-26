@@ -51,15 +51,19 @@ func (c ReservationChanges) apply(d bam.Document) error {
 	return (ipam.AddressChanges{Name: c.Name, MACAddress: c.MAC}).Apply(d)
 }
 
-// Reservations manages DHCPv4 bindings in a network. Global resource IDs are
-// checked for DHCP_RESERVED before reads, updates, or deletion.
+// Reservations lists and creates DHCPv4 bindings in a network.
 type Reservations struct {
-	resources resource.List[ipam.Address]
+	resources resource.Collection[ipam.Address, json.Marshaler]
+}
+
+// ReservationItems operates on existing DHCPv4 reservations by global ID.
+type ReservationItems struct {
+	addresses bam.Collection[ipam.Address]
 }
 
 // Create creates one typed resource without retrying the mutation.
 func (r Reservations) Create(ctx context.Context, spec ReservationSpec, options ...bam.WriteOption) (ipam.Address, error) {
-	result, err := resource.CollectionOf(r.resources).Create(ctx, spec, options...)
+	result, err := r.resources.Create(ctx, spec, options...)
 	if err != nil {
 		return ipam.Address{}, err
 	}
@@ -67,8 +71,8 @@ func (r Reservations) Create(ctx context.Context, spec ReservationSpec, options 
 }
 
 // Get reads and validates the resource with the supplied ID.
-func (r Reservations) Get(ctx context.Context, id int64) (ipam.Address, error) {
-	document, err := resource.CollectionOf(r.resources).Document(ctx, id)
+func (r ReservationItems) Get(ctx context.Context, id int64) (ipam.Address, error) {
+	document, err := r.addresses.Document(ctx, id)
 	if err != nil {
 		return ipam.Address{}, err
 	}
@@ -76,9 +80,9 @@ func (r Reservations) Get(ctx context.Context, id int64) (ipam.Address, error) {
 }
 
 // Update reads the complete resource and applies typed changes without retrying the mutation.
-func (r Reservations) Update(ctx context.Context, id int64, changes ReservationChanges, options ...bam.WriteOption) (ipam.Address, error) {
+func (r ReservationItems) Update(ctx context.Context, id int64, changes ReservationChanges, options ...bam.WriteOption) (ipam.Address, error) {
 	var before ipam.Address
-	result, err := resource.CollectionOf(r.resources).Update(ctx, id, func(d bam.Document) error {
+	result, err := r.addresses.Update(ctx, id, func(d bam.Document) error {
 		current, err := decodeReservation(d)
 		if err != nil {
 			return err
@@ -97,19 +101,18 @@ func (r Reservations) Update(ctx context.Context, id int64, changes ReservationC
 }
 
 // Delete deletes the resource without retrying the mutation.
-func (r Reservations) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	addresses := resource.CollectionOf(r.resources)
-	ctx = addresses.BindSession(ctx)
+func (r ReservationItems) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
+	ctx = r.addresses.BindSession(ctx)
 	if _, err := r.Get(ctx, id); err != nil {
 		return err
 	}
-	return addresses.Delete(ctx, id, options...)
+	return r.addresses.Delete(ctx, id, options...)
 }
 
 // AllocateNext creates a binding using one server-side allocation request.
 func (r Reservations) AllocateNext(ctx context.Context, name string, mac ipam.MACReference, options ...bam.WriteOption) (ipam.Address, error) {
 	spec := ipam.NextAddressSpec{Name: name, State: ipam.StateDHCPReserved, MACAddress: &mac}
-	result, err := resource.CollectionOf(r.resources).Create(ctx, spec, options...)
+	result, err := r.resources.Create(ctx, spec, options...)
 	if err != nil {
 		return ipam.Address{}, err
 	}

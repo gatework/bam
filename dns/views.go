@@ -24,7 +24,7 @@ type View struct {
 
 // Views supports the documented view resource operations.
 type Views struct {
-	resources resource.Collection[View, ViewSpec, ViewChanges]
+	resources resource.Collection[View, ViewSpec]
 }
 
 // ViewItems reads and modifies existing views across configurations.
@@ -122,26 +122,6 @@ func (v Views) Page(ctx context.Context, options bam.ListOptions) (bam.Page[View
 // All follows bounded pagination while the caller continues iteration.
 func (v Views) All(ctx context.Context, options bam.ListOptions) iter.Seq2[View, error] {
 	return v.resources.All(ctx, options)
-}
-
-// Get reads and validates an existing resource by ID.
-func (v Views) Get(ctx context.Context, id int64) (View, error) {
-	return v.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (v Views) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return v.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (v Views) Update(ctx context.Context, id int64, changes ViewChanges, options ...bam.WriteOption) (View, error) {
-	return v.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (v Views) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return v.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

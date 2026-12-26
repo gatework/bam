@@ -192,7 +192,7 @@ func WithOrphanedAddressState(state ipam.State) bam.WriteOption {
 
 // Ranges provides typed DHCPv4 range creation under a network.
 type Ranges struct {
-	resources resource.Collection[Range, RangeSpec, RangeChanges]
+	resources resource.Collection[Range, RangeSpec]
 }
 
 // RangeItems provides existing DHCPv4 range operations by global ID.
@@ -209,26 +209,6 @@ func (r Ranges) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Ran
 // All follows bounded pagination and selects IPv4 ranges on each page.
 func (r Ranges) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Range, error] {
 	return resource.AllOfType(ctx, r.resources.List, options, "IPv4DHCPRange", rangeType)
-}
-
-// Get reads and validates an existing resource by ID.
-func (r Ranges) Get(ctx context.Context, id int64) (Range, error) {
-	return r.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (r Ranges) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return r.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (r Ranges) Update(ctx context.Context, id int64, changes RangeChanges, options ...bam.WriteOption) (Range, error) {
-	return r.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (r Ranges) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return r.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

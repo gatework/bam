@@ -63,7 +63,7 @@ func TestRoleFailoverInterfacesAndUpdate(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := roles.Update(ctx, 8, dhcp.RoleChanges{RoleType: bam.Set(dhcp.RoleNone)}); err != nil {
+	if _, err := client.GlobalRoles().Update(ctx, 8, dhcp.RoleChanges{RoleType: bam.Set(dhcp.RoleNone)}); err != nil {
 		t.Fatal(err)
 	}
 	interfaces, err := client.RoleInterfaces(8).Page(ctx, bam.ListOptions{})

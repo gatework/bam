@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"net/http"
 	"net/netip"
+	"strings"
 
 	"github.com/gatework/bam"
 	"github.com/gatework/bam/internal/resource"
@@ -20,7 +22,15 @@ func (r Ranges) FindByRange(ctx context.Context, span ipam.AddressRange) (Range,
 	if !span.Start.Is4() {
 		return Range{}, fmt.Errorf("dhcp: range lookup requires ipv4 endpoints")
 	}
-	return resource.One(r.All(ctx, bam.ListOptions{Where: bam.Match("range", span.String()), Limit: 2}))
+	item, err := resource.One(r.All(ctx, bam.ListOptions{Where: bam.Match("range", span.String()), Limit: 2}))
+	if err != nil {
+		return Range{}, err
+	}
+	start, end, ok := strings.Cut(item.Range, "-")
+	if item.ID <= 0 || !ok || strings.TrimSpace(start) != span.Start.String() || strings.TrimSpace(end) != span.End.String() {
+		return Range{}, &bam.ProtocolError{Method: http.MethodGet, Detail: "DHCP range does not match requested endpoints"}
+	}
+	return item, nil
 }
 
 // Containing lists DHCPv4 ranges containing address in this network. It does

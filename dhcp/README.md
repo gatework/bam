@@ -20,7 +20,7 @@ mac, err := ipam.ParseMAC("00:11:22:33:44:55")
 if err != nil {
     return err
 }
-_, err = reservations.Update(ctx, binding.ID, dhcp.ReservationChanges{
+_, err = clientDHCP.GlobalReservations().Update(ctx, binding.ID, dhcp.ReservationChanges{
     MAC: bam.Set(ipam.MACReference{Address: mac}),
 })
 return err
@@ -34,7 +34,8 @@ each returned address state.
 
 `Create` requires an exact IPv4 address and a MAC. `AllocateNext` lets BAM select
 and reserve an address in one POST; do not query a free address and assume it
-has been claimed. `Delete` removes the reservation, not the MAC resource.
+has been claimed. `GlobalReservations().Delete` removes the reservation and
+leaves the MAC resource intact.
 
 `MACPools(configurationID).Find(ctx, name)` locates an ordinary MAC pool.
 `MACMembers(poolID).Link` and `Unlink` change membership without creating or
@@ -77,7 +78,7 @@ spec, err := dhcp.DNSServers(netip.MustParseAddr("192.0.2.53"))
 if err != nil {
     return err
 }
-_, err = options.Update(ctx, option.ID, dhcp.OptionChanges{Value: bam.Set(spec.Value)})
+_, err = clientDHCP.GlobalOptions().Update(ctx, option.ID, dhcp.OptionChanges{Value: bam.Set(spec.Value)})
 return err
 ```
 
@@ -89,7 +90,7 @@ same number. Lookup reads complete paginated resources at the chosen parent,
 matches locally, and returns ambiguity rather than selecting the first result.
 It does not calculate inherited values or silently create a missing option.
 
-Delete a local override with `RestoreInheritance` to restore inheritance.
+Delete a local override with `GlobalOptions().RestoreInheritance` to restore inheritance.
 Unset changes preserve existing values. Explicit null option values are rejected;
 false, zero and empty lists remain distinct valid JSON values, subject to each
 option definition. Full-document updates preserve unknown fields but are not

@@ -7,8 +7,12 @@ REST v1 compatibility layer.
 The latest published release is installed with the following command.
 
 ```sh
-go get github.com/gatework/bam@v0.5.0
+go get github.com/gatework/bam@v0.6.0
 ```
+
+Version **v0.6.0** moves ID-based operations on
+mutable child resources to explicit global selectors. Read the
+[migration guide](docs/migration-after-v0.5.0.md) before changing callers.
 
 Version `v0.5.0` changes record and address queries. Review the
 [migration from v0.4.2](docs/migration-after-v0.4.2.md) and the
@@ -54,7 +58,8 @@ Requests and session operations on a zero-value client return
 `CloseIdleConnections` on an uninitialized client is safe.
 
 All network operations take a caller-owned context. Logout changes the remote
-session; `CloseIdleConnections` only closes idle connections. Use a separate,
+session. `CloseIdleConnections` closes this client's private idle connections.
+If you supply a transport with `WithHTTPClient`, you own its connection pool. Use a separate,
 bounded logout context if the operation's context has already expired.
 
 ```go
@@ -88,10 +93,11 @@ and `AddressesByMAC` traverses the MAC's address association. Exact lookups retu
 ## Reads and updates
 
 Domain handles expose supported operations with typed specifications and changes.
-Global selectors modify existing resources; creation selects a parent. Parent
-scopes constrain listing and creation, while ordinary item operations use global
-IDs. Relationship operations retain their nested scope: `Unlink` removes a
-membership, while `Delete` removes a resource.
+For child resources, use the parent for listing, lookup and creation.
+Use global selectors such as `GlobalRecords()` to read, update or delete an
+existing resource by ID. Verify membership before writing when it matters.
+Relationship operations retain their nested scope. `Unlink` removes a membership.
+`Delete` removes a resource.
 
 `Page` reads one page. `All` is a lazy `iter.Seq2`; breaking iteration stops further
 requests. Filters compose with `bam.Match`, `MatchID`, `Contains`, `And` and `Or`:
@@ -116,10 +122,12 @@ before sending PUT. A zero `bam.Field` leaves a value
 unchanged; `bam.Set(false)` and `bam.Set(0)` explicitly write zero values.
 `bam.Clear[T]()` writes null only where that resource contract permits it.
 Deleting a local DNS/DHCP option restores inheritance; an empty option value does
-not. Updates are not atomic with concurrent writers and are never retried.
+not. Unconditional updates can race with concurrent writers. For an endpoint
+that enforces preconditions, use `Collection.DocumentWithETag` and pass the
+returned tag to `bam.WithIfMatch` on the write. The SDK never retries mutations.
 
 ```go
-_, err := dns.New(client).Records(zoneID).Update(ctx, recordID, dns.HostChanges{
+_, err := dns.New(client).GlobalRecords().Update(ctx, recordID, dns.HostChanges{
     Addresses:     bam.Set([]netip.Addr{netip.MustParseAddr("192.0.2.11")}),
     ReverseRecord: bam.Set(false),
 }, bam.WithChangeControlComment("Move application address"))

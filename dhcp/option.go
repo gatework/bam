@@ -165,7 +165,7 @@ func (c OptionChanges) Apply(d bam.Document) error {
 
 // Options provides typed deployment option operations under a parent resource.
 type Options struct {
-	resources resource.Collection[Option, OptionSpec, OptionChanges]
+	resources resource.Collection[Option, OptionSpec]
 }
 
 // OptionItems provides operations on existing deployment options by global ID.
@@ -188,7 +188,7 @@ func (o Options) FindByName(ctx context.Context, name string) (Option, error) {
 }
 
 // RestoreInheritance removes one local override without modifying parent options.
-func (o Options) RestoreInheritance(ctx context.Context, id int64, options ...bam.WriteOption) error {
+func (o OptionItems) RestoreInheritance(ctx context.Context, id int64, options ...bam.WriteOption) error {
 	return o.Delete(ctx, id, options...)
 }
 
@@ -206,26 +206,6 @@ func (o Options) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Op
 // All follows bounded pagination while the caller continues iteration.
 func (o Options) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Option, error] {
 	return o.resources.All(ctx, options)
-}
-
-// Get reads and validates an existing resource by ID.
-func (o Options) Get(ctx context.Context, id int64) (Option, error) {
-	return o.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (o Options) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return o.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (o Options) Update(ctx context.Context, id int64, changes OptionChanges, options ...bam.WriteOption) (Option, error) {
-	return o.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (o Options) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return o.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

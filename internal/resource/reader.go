@@ -16,6 +16,11 @@ func NewReader[T any](collection bam.Collection[T], kinds ...string) Reader[T] {
 	return Reader[T]{List: NewList(collection.WithItemTypes(kinds...))}
 }
 
+// BindSession keeps a sequence of reads on one authentication generation.
+func (r Reader[T]) BindSession(ctx context.Context) context.Context {
+	return r.collection.BindSession(ctx)
+}
+
 // Get reads and validates the resource with the supplied ID.
 func (r Reader[T]) Get(ctx context.Context, id int64) (T, error) {
 	return r.collection.Get(ctx, id)

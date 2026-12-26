@@ -186,3 +186,63 @@ func TestPaginationBudgetAndCancellation(t *testing.T) {
 		}
 	}
 }
+
+func TestPaginationRejectsInvalidOrRepeatedOffsets(t *testing.T) {
+	t.Parallel()
+	for name, href := range map[string]string{
+		"same offset with a new limit": "?offset=2&limit=1",
+		"backwards":                    "?offset=1",
+		"repeated key":                 "?offset=3&offset=5",
+		"negative":                     "?offset=-1",
+		"empty":                        "?offset=",
+		"invalid offset":               "?offset=unknown",
+		"invalid limit":                "?offset=3&limit=0",
+		"duplicate limit":              "?offset=3&limit=1&limit=2",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 1 {
+					_, _ = fmt.Fprintf(w, `{"count":1,"data":[{"id":1}],"_links":{"next":{"href":%q}}}`, href)
+					return
+				}
+				_, _ = fmt.Fprint(w, `{"count":1,"data":[{"id":1}]}`)
+			})
+			items := bam.NewCollection[bam.Resource](client, "zones")
+			var seen int
+			var terminal error
+			for _, err := range items.All(t.Context(), bam.ListOptions{Offset: 2}) {
+				if err != nil {
+					terminal = err
+					break
+				}
+				seen++
+			}
+			if _, ok := errors.AsType[*bam.ProtocolError](terminal); !ok || calls.Load() != 1 || seen != 1 {
+				t.Fatalf("invalid next link: err=%v calls=%d rows=%d", terminal, calls.Load(), seen)
+			}
+		})
+	}
+}
+
+func TestPaginationAcceptsCursorWithoutOffset(t *testing.T) {
+	t.Parallel()
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("cursor") == "second" {
+			_, _ = fmt.Fprint(w, `{"count":1,"data":[{"id":2}]}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"count":1,"data":[{"id":1}],"_links":{"next":{"href":"?cursor=second"}}}`)
+	})
+	var seen int
+	for item, err := range bam.NewCollection[bam.Resource](client, "zones").All(t.Context(), bam.ListOptions{}) {
+		seen++
+		if err != nil || item.ID != int64(seen) {
+			t.Fatalf("cursor item=%v err=%v", item, err)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("rows=%d", seen)
+	}
+}

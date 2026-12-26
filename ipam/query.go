@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/gatework/bam"
 	"github.com/gatework/bam/internal/resource"
@@ -69,17 +70,17 @@ func (q AddressQuery) Filter() (bam.Filter, error) {
 
 // Search lazily retrieves resources matching the typed query.
 func (a Addresses) Search(ctx context.Context, query AddressQuery, options bam.ListOptions) iter.Seq2[Address, error] {
-	return searchAddresses(ctx, resource.CollectionOf(a.resources.List), query, options)
+	return searchAddresses(ctx, a.resources.List, query, options)
 }
 
 // Search lazily retrieves resources matching the typed query.
 func (a AddressItems) Search(ctx context.Context, query AddressQuery, options bam.ListOptions) iter.Seq2[Address, error] {
-	return searchAddresses(ctx, resource.CollectionOf(a.resources.List), query, options)
+	return searchAddresses(ctx, a.resources.List, query, options)
 }
 
 func searchAddresses(
 	ctx context.Context,
-	collection bam.Collection[Address],
+	collection resource.List[Address],
 	query AddressQuery,
 	options bam.ListOptions,
 ) iter.Seq2[Address, error] {
@@ -167,11 +168,7 @@ func (c *Client) LookupNetwork(ctx context.Context, configurationID int64, prefi
 	if err != nil {
 		return Network{}, err
 	}
-	got, err := netip.ParsePrefix(network.Range)
-	if err != nil || network.ID <= 0 || network.Type != kind || got != prefix {
-		return Network{}, &bam.ProtocolError{Method: http.MethodGet, Detail: "network does not match requested prefix"}
-	}
-	return network, nil
+	return checkNetwork(network, prefix, kind)
 }
 
 // AddressesByMAC resolves a hardware address in a configuration, then traverses
@@ -196,18 +193,52 @@ func (c *Client) AddressesByMAC(ctx context.Context, configurationID int64, addr
 
 // FindByPrefix requires exactly one resource with the supplied canonical prefix.
 func (n Networks) FindByPrefix(ctx context.Context, prefix netip.Prefix) (Network, error) {
-	if _, err := prefixFamily(prefix); err != nil {
+	family, err := prefixFamily(prefix)
+	if err != nil {
 		return Network{}, err
 	}
-	return resource.One(n.All(ctx, bam.ListOptions{Where: bam.Match("range", prefix.String()), Limit: 2}))
+	network, err := resource.One(n.All(ctx, bam.ListOptions{Where: bam.Match("range", prefix.String()), Limit: 2}))
+	if err != nil {
+		return Network{}, err
+	}
+	return checkNetwork(network, prefix, family+"Network")
+}
+
+func checkNetwork(network Network, prefix netip.Prefix, kind string) (Network, error) {
+	got, err := netip.ParsePrefix(network.Range)
+	if err != nil || network.ID <= 0 || network.Type != kind || got != prefix {
+		return Network{}, &bam.ProtocolError{Method: http.MethodGet, Detail: "network does not match requested prefix"}
+	}
+	return network, nil
 }
 
 // FindByPrefix requires exactly one resource with the supplied canonical prefix.
 func (b Blocks) FindByPrefix(ctx context.Context, prefix netip.Prefix) (Block, error) {
-	if _, err := prefixFamily(prefix); err != nil {
+	family, err := prefixFamily(prefix)
+	if err != nil {
 		return Block{}, err
 	}
-	return resource.One(b.All(ctx, bam.ListOptions{Where: bam.Match("range", prefix.String()), Limit: 2}))
+	block, err := resource.One(b.All(ctx, bam.ListOptions{Where: bam.Match("range", prefix.String()), Limit: 2}))
+	if err != nil {
+		return Block{}, err
+	}
+	if block.ID <= 0 || block.Type != family+"Block" || !matchesBlockPrefix(block.Range, prefix) {
+		return Block{}, &bam.ProtocolError{Method: http.MethodGet, Detail: "block does not match requested prefix"}
+	}
+	return block, nil
+}
+
+// IPv4 blocks may be represented by their inclusive address interval.
+func matchesBlockPrefix(raw string, prefix netip.Prefix) bool {
+	if got, err := netip.ParsePrefix(raw); err == nil {
+		return got == prefix
+	}
+	start, end, ok := strings.Cut(raw, "-")
+	if !ok || !prefix.Addr().Is4() || strings.TrimSpace(start) != prefix.Addr().String() {
+		return false
+	}
+	last, err := netip.ParseAddr(strings.TrimSpace(end))
+	return err == nil && prefix.Contains(last) && !prefix.Contains(last.Next())
 }
 
 // NetworksContaining returns every containing network in the configuration;

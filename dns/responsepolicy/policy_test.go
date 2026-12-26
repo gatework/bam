@@ -50,7 +50,7 @@ func TestPolicies_Update_RedirectTarget(t *testing.T) {
 					w.WriteHeader(http.StatusBadRequest)
 				}
 			})
-			got, err := c.Policies(1).Update(t.Context(), 8, tt.changes)
+			got, err := c.GlobalPolicies().Update(t.Context(), 8, tt.changes)
 			if tt.action == "" {
 				if err == nil || writes.Load() != 0 {
 					t.Fatalf("invalid changes allowed %d writes err=%v", writes.Load(), err)

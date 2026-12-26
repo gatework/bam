@@ -1,6 +1,6 @@
 # RESTful v2 capability matrix
 
-This matrix describes the typed domain API in v0.5.0.
+This matrix describes the v0.6.0 API.
 Consult `CHANGELOG.md` for release boundaries.
 The baseline is **BAM 9.6, IPv4 first**, with existing IPv6 block/network/address
 basics retained. No live appliance acceptance has been performed.
@@ -40,9 +40,11 @@ successful response alone cannot prove that an unverified field took effect.
 ## Implemented capabilities
 
 Paths below omit `/api/v2`. `{parent}` denotes only the listed supported scopes.
-CRUD means typed POST, GET/list, GET/edit/PUT, and DELETE. Global selectors expose
-existing-item operations, not an unsupported global POST. Every list supports
-bounded HAL pagination; item operations address global IDs except explicit links.
+CRUD means typed POST, GET/list, GET/edit/PUT, and DELETE. For mutable child
+resources, parent handles support listing, lookup and creation. Global selectors
+own existing-item operations. See the [selector table](migration-after-v0.5.0.md).
+Every list supports bounded HAL pagination. Relationship operations retain the
+parent in the item path.
 
 | Domain | Go entry point | REST resources and methods | Supported business behavior |
 | --- | --- | --- | --- |
@@ -57,10 +59,10 @@ bounded HAL pagination; item operations address global IDs except explicit links
 | Domain blacklist | `responsepolicy.Policies`, `Items`, `Zones` | `/configurations/{id}/responsePolicies`, `/responsePolicies/{id}/policyItems`, `/views/{id}/zones`; item CRUD | ALLOWLIST, BLOCKLIST, BLACKHOLE, REDIRECT; policy items; LOCAL RPZ with policy reference, then ordinary DNS role assignment. |
 | Client blacklist | `accesscontrol.Lists`, `AllowQuery`, `AllowRecursion` | `/configurations/{id}/accessControlLists`, `/accessControlLists/{id}`; CRUD; DNS option CRUD | Ordered address/CIDR/ACL/key elements, negation, named ACL binding through `allow-query` and `allow-recursion`. |
 | IP space | `Blocks`, `Subblocks`, `Networks`, global selectors | Configuration/block `/blocks`, block `/networks`; `/blocks/{id}`, `/networks/{id}`; CRUD | IPv4/IPv6 CIDR resources; metadata updates; verified IPv4 gateway, ping and dynamic-update settings. |
-| IP allocation | `Addresses`, `AssignStatic`, `Reserve`, `AllocateNext`, `Release` | `/networks/{id}/addresses`, `/addresses/{id}`; CRUD | Exact assignment and one-POST next-free IPv4 allocation; optional ping/exclusions; explicit STATIC, RESERVED and DHCP_RESERVED semantics. Release deletes the allocation, not the MAC. |
+| IP allocation | `Addresses`, `AssignStatic`, `Reserve`, `AllocateNext`, `GlobalAddresses().Release` | `/networks/{id}/addresses`, `/addresses/{id}`; CRUD | Exact assignment and one-POST next-free IPv4 allocation; optional ping/exclusions; explicit STATIC, RESERVED and DHCP_RESERVED semantics. Release deletes the allocation, not the MAC. |
 | IP/MAC search | `NewAddressQuery`, `LookupNetwork`, `LookupIP`, `LookupMAC`, `AddressesByMAC`, `NetworksContaining`, `Available` | Configuration/address filters; `/macAddresses/{id}/addresses`; network address collection GET | Scoped exact IP/MAC lookups, containment, state, name and prefix queries. Available means network `UNASSIGNED` IPAM candidates, not DHCP_FREE. Lease timestamps remain observable. |
 | MAC resources | `MACAddresses`, `GlobalMACAddresses` | `/configurations/{id}/macAddresses`, `/macAddresses/{id}`; CRUD | Validated 48-bit MAC values with normalized wire representation, metadata updates, explicit resource deletion. |
-| DHCP reservations | `Reservations` | Network address POST/GET; `/addresses/{id}` GET/PUT/DELETE | Exact or next-free IPv4 DHCP reservation requiring a MAC. Reads/mutations verify `DHCP_RESERVED`; administrative reservations use IPAM. |
+| DHCP reservations | `Reservations`, `GlobalReservations` | Network address POST/GET; `/addresses/{id}` GET/PUT/DELETE | Exact or next-free IPv4 DHCP reservation requiring a MAC. Reads/mutations verify `DHCP_RESERVED`; administrative reservations use IPAM. |
 | DHCP discovery | `Reservations.FindByIP`, `FindByMAC`, `Ranges.FindByRange`, `Containing`, `MACPools.Find` | Existing network address/range and configuration MAC-pool collections GET | Exact reservation and pool lookup rejects ambiguity. Range predicates follow the official v1-to-v2 endpoint mapping. MAC matching reads complete paginated reservation resources locally. Containment does not establish availability. |
 | DHCP lease observation | `LeasedAddresses` | `/networks/{id}/addresses` GET with fixed IPv4/`DHCP_LEASED` predicates | Observe BAM address state, MAC, client identifier and lease timestamps without exposing mutation. No live DHCP server query, standalone lease representation or history is inferred. |
 | DHCP ranges | `Ranges`, `GlobalRanges` | `/networks/{id}/ranges`, `/ranges/{id}`; CRUD | `IPv4DHCPRange` endpoints, offset/size or percentage, exclusion ranges, static-address splitting, usage thresholds and resize header. |
@@ -88,6 +90,16 @@ bounded HAL pagination; item operations address global IDs except explicit links
 | DenyMACPool | Ordinary pool handles filter and validate MACPool. DenyMACPool semantics are not silently mapped to ordinary pools. |
 | Range resize orphan state | Header name is documented; allowed target-state combinations remain appliance-validated. |
 | Other BAM administration | Server lifecycle, schedules, imports, backup, settings, DNSSEC, DHCP classes and other administration endpoints are outside this increment. |
+
+## Verification on the development branch
+
+- `TestPublicAPI_Scopes` checks the 18 mutable child handle pairs. The DNS
+  record, DHCP reservation and MAC relationship suites exercise the HTTP paths.
+- `TestCollection_DocumentWithETag` and `TestWithIfMatch` exercise strong tag
+  selection, write conditions and HTTP 412. Conditional support is endpoint
+  specific and requires independent appliance verification.
+- `TestFindByPrefix_ValidatesUniqueResource` and
+  `TestRanges_FindByRange_RejectsContradiction` check unique response identity.
 
 ## Verification added in v0.5.0
 

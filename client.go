@@ -18,10 +18,11 @@ const apiPath = "/api/v2"
 // requests. Login and Logout serialize session changes; in-flight requests may
 // still be using the previous credentials when Logout completes.
 type Client struct {
-	baseURL       *url.URL
-	http          *http.Client
-	responseLimit int64
-	sessionGate   chan struct{}
+	baseURL        *url.URL
+	http           *http.Client
+	ownedTransport *http.Transport
+	responseLimit  int64
+	sessionGate    chan struct{}
 
 	authMu        sync.RWMutex // protects authorization and generation as a pair
 	authorization string
@@ -67,22 +68,31 @@ func New(endpoint string, options ...Option) (*Client, error) {
 			return nil, err
 		}
 	}
-	hc := http.Client{Transport: http.DefaultTransport}
+	var hc http.Client
 	if s.http != nil {
 		hc = *s.http
+	}
+	var owned *http.Transport
+	if hc.Transport == nil {
+		hc.Transport = http.DefaultTransport
+		if base, ok := hc.Transport.(*http.Transport); ok {
+			owned = base.Clone()
+			hc.Transport = owned
+		}
 	}
 	hc.Timeout = s.timeout
 	hc.Jar = nil // RESTful v2 authenticates with tokens, never shared cookies.
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{
-		baseURL: u, http: &hc, responseLimit: s.responseLimit,
+		baseURL: u, http: &hc, ownedTransport: owned, responseLimit: s.responseLimit,
 		authorization: s.authorization, sessionGate: make(chan struct{}, 1),
 	}, nil
 }
 
-// WithHTTPClient copies the supplied client without modifying it. Its transport
-// must be safe for concurrent use. The client owns the timeout, redirect and cookie
-// policies; use WithTimeout to change the timeout.
+// WithHTTPClient copies the supplied client without modifying it. A supplied
+// transport remains caller-owned and must be safe for concurrent use. A nil
+// transport selects the same default as New. BAM owns the timeout, redirect
+// and cookie policies. Use WithTimeout to change the timeout.
 func WithHTTPClient(client *http.Client) Option {
 	return func(s *settings) error {
 		if client == nil {
@@ -144,10 +154,11 @@ func setAuthorization(s *settings, value string) error {
 	return nil
 }
 
-// CloseIdleConnections closes idle transport connections; it does not log out.
+// CloseIdleConnections closes idle connections in this client's private pool.
+// It leaves caller-supplied and shared transports open and does not log out.
 func (c *Client) CloseIdleConnections() {
-	if c != nil && c.http != nil {
-		c.http.CloseIdleConnections()
+	if c != nil && c.ownedTransport != nil {
+		c.ownedTransport.CloseIdleConnections()
 	}
 }
 

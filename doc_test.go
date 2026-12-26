@@ -41,6 +41,7 @@ func TestPublicAPI_Encapsulation(t *testing.T) {
 		{reflect.TypeFor[dhcp.Ranges](), true},
 		{reflect.TypeFor[dhcp.RangeItems](), true},
 		{reflect.TypeFor[dhcp.Reservations](), true},
+		{reflect.TypeFor[dhcp.ReservationItems](), true},
 		{reflect.TypeFor[dhcp.Role](), false},
 		{reflect.TypeFor[dhcp.Roles](), true},
 		{reflect.TypeFor[dhcp.RoleItems](), true},
@@ -116,6 +117,62 @@ func TestPublicAPI_Encapsulation(t *testing.T) {
 				if tt.handle && field.IsExported() {
 					t.Errorf("mutable implementation field exposed: %s.%s", tt.typ, field.Name)
 				}
+			}
+		})
+	}
+}
+
+// A parent path constrains listing and creation. A global resource ID does
+// not establish membership, so selecting the global handle must be explicit.
+func TestPublicAPI_Scopes(t *testing.T) {
+	t.Parallel()
+	d := dns.New(nil)
+	r := responsepolicy.New(nil)
+	a := accesscontrol.New(nil)
+	i := ipam.New(nil)
+	h := dhcp.New(nil)
+	for _, tt := range []struct {
+		parent, global any
+	}{
+		{d.Views(1), d.GlobalViews()},
+		{d.Zones(1), d.GlobalZones()},
+		{d.Records(1), d.GlobalRecords()},
+		{d.ViewOptions(1), d.GlobalOptions()},
+		{d.ViewRoles(1), d.GlobalRoles()},
+		{r.Policies(1), r.GlobalPolicies()},
+		{r.Items(1), r.GlobalItems()},
+		{r.Zones(1), r.GlobalZones()},
+		{a.Lists(1), a.GlobalLists()},
+		{i.Blocks(1), i.GlobalBlocks()},
+		{i.Networks(1), i.GlobalNetworks()},
+		{i.Addresses(1), i.GlobalAddresses()},
+		{i.MACAddresses(1), i.GlobalMACAddresses()},
+		{h.Ranges(1), h.GlobalRanges()},
+		{h.Reservations(1), h.GlobalReservations()},
+		{h.MACPools(1), h.GlobalMACPools()},
+		{h.NetworkOptions(1), h.GlobalOptions()},
+		{h.NetworkRoles(1), h.GlobalRoles()},
+	} {
+		t.Run(reflect.TypeOf(tt.parent).String(), func(t *testing.T) {
+			t.Parallel()
+			parent, global := reflect.TypeOf(tt.parent), reflect.TypeOf(tt.global)
+			for _, method := range []string{"Create", "All", "Page"} {
+				if _, ok := parent.MethodByName(method); !ok {
+					t.Errorf("%s lacks %s", parent, method)
+				}
+			}
+			for _, method := range []string{"Get", "Document", "Delete", "Update", "RestoreInheritance", "Release"} {
+				if _, ok := reflect.PointerTo(parent).MethodByName(method); ok {
+					t.Errorf("%s leaks global %s", parent, method)
+				}
+			}
+			for _, method := range []string{"Get", "Update", "Delete"} {
+				if _, ok := global.MethodByName(method); !ok {
+					t.Errorf("%s lacks %s", global, method)
+				}
+			}
+			if _, ok := reflect.PointerTo(global).MethodByName("Create"); ok {
+				t.Errorf("%s permits unscoped creation", global)
 			}
 		})
 	}

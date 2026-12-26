@@ -16,7 +16,7 @@ func New(client *bam.Client) *Client { return &Client{client: client} }
 
 // Views selects views within a configuration.
 func (c *Client) Views(configurationID int64) Views {
-	return Views{resource.NewCollection[View, ViewSpec, ViewChanges](
+	return Views{resource.NewCollection[View, ViewSpec](
 		bam.ChildCollection[View](c.client, "configurations", configurationID, "views"), "View")}
 }
 
@@ -29,13 +29,13 @@ func (c *Client) GlobalViews() ViewItems {
 // Zones selects ordinary top-level zones within a view. System external-host
 // zones and response-policy zones have separate query entry points.
 func (c *Client) Zones(viewID int64) Zones {
-	return Zones{resource.NewCollection[Zone, ZoneSpec, ZoneChanges](
+	return Zones{resource.NewCollection[Zone, ZoneSpec](
 		bam.ChildCollection[Zone](c.client, "views", viewID, "zones"), "Zone")}
 }
 
 // Subzones selects ordinary zones directly beneath another zone.
 func (c *Client) Subzones(zoneID int64) Zones {
-	return Zones{resource.NewCollection[Zone, ZoneSpec, ZoneChanges](
+	return Zones{resource.NewCollection[Zone, ZoneSpec](
 		bam.ChildCollection[Zone](c.client, "zones", zoneID, "zones"), "Zone")}
 }
 
@@ -48,13 +48,13 @@ func (c *Client) GlobalZones() ZoneItems {
 // Records selects records within a zone. Use an ExternalHostsZone when creating
 // external host records; BAM creates that zone when its view is created.
 func (c *Client) Records(zoneID int64) Records {
-	return Records{newRecordItems(c.client,
-		bam.ChildCollection[Record](c.client, "zones", zoneID, "resourceRecords"))}
+	collection := bam.ChildCollection[Record](c.client, "zones", zoneID, "resourceRecords")
+	return Records{resources: resource.NewCollection[Record, RecordSpec](collection)}
 }
 
 // GlobalRecords selects existing records across zones and configurations.
 func (c *Client) GlobalRecords() RecordItems {
-	return newRecordItems(c.client, bam.NewCollection[Record](c.client, "resourceRecords"))
+	return RecordItems{resources: bam.NewCollection[Record](c.client, "resourceRecords"), client: c.client}
 }
 
 // Addresses lists IP address resources associated with a host record.
@@ -72,7 +72,6 @@ func (c *Client) DependentRecords(recordID int64) RecordDependencies {
 // Removing a link is distinct from deleting the record itself.
 func (c *Client) RecordsForAddress(addressID int64) AddressRecords {
 	return AddressRecords{
-		resources: resource.NewList(bam.ChildCollection[Record](c.client, "addresses", addressID, "resourceRecords")),
-		client:    c.client, addressID: addressID,
+		resources: bam.LinkedCollection[Record](c.client, "addresses", addressID, "resourceRecords"),
 	}
 }

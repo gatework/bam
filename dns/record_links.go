@@ -18,9 +18,7 @@ type RecordDependencies struct{ resources resource.Reader[Record] }
 // AddressRecords manages record membership for one IP address. Unlink removes
 // the association; RecordItems.Delete removes the DNS resource itself.
 type AddressRecords struct {
-	resources resource.List[Record]
-	client    *bam.Client
-	addressID int64
+	resources bam.Collection[Record]
 }
 
 // Link associates an existing HostRecord or ExternalHostRecord with an address.
@@ -29,7 +27,7 @@ func (r AddressRecords) Link(ctx context.Context, target RecordTarget, options .
 	if target.ID <= 0 || target.Type != Host && target.Type != External {
 		return Record{}, fmt.Errorf("dns: address link requires a host or external host id and type")
 	}
-	record, err := resource.CollectionOf(r.resources).Create(ctx, RecordTarget{ID: target.ID, Type: target.Type}, options...)
+	record, err := r.resources.Create(ctx, RecordTarget{ID: target.ID, Type: target.Type}, options...)
 	if err != nil {
 		return Record{}, err
 	}
@@ -41,12 +39,12 @@ func (r AddressRecords) Link(ctx context.Context, target RecordTarget, options .
 
 // Get reads one linked record and verifies membership through the nested URI.
 func (r AddressRecords) Get(ctx context.Context, id int64) (Record, error) {
-	return bam.LinkedCollection[Record](r.client, "addresses", r.addressID, "resourceRecords").Get(ctx, id)
+	return r.resources.Get(ctx, id)
 }
 
 // Unlink removes only the address-to-record association.
 func (r AddressRecords) Unlink(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return bam.LinkedCollection[Record](r.client, "addresses", r.addressID, "resourceRecords").Delete(ctx, id, options...)
+	return r.resources.Delete(ctx, id, options...)
 }
 
 // Page fetches one page within the selected collection scope.

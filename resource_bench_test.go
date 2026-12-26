@@ -33,7 +33,7 @@ func benchClient(b *testing.B, f fixtureTransport) *bam.Client {
 
 func BenchmarkTypedItem(b *testing.B) {
 	const body = `{"id":1,"type":"IPv4Address","name":"node","address":"192.0.2.5","state":"STATIC","configuration":{"id":1},"future":{"opaque":[1,2,3]}}`
-	items := ipam.New(benchClient(b, func(*http.Request) string { return body })).Addresses(5)
+	items := ipam.New(benchClient(b, func(*http.Request) string { return body })).GlobalAddresses()
 	b.ReportAllocs()
 	for b.Loop() {
 		v, err := items.Get(b.Context(), 1)

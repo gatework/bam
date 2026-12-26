@@ -73,8 +73,8 @@ func TestACLOrderBindingAndInheritance(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	lists := accesscontrol.New(c).Lists(1)
-	acl, err := lists.Create(ctx, accesscontrol.Spec{Name: "allowed-clients", MatchElements: []accesscontrol.Element{accesscontrol.Not(accesscontrol.Network(netip.MustParsePrefix("192.0.2.0/24"))), accesscontrol.Any()}})
+	lists := accesscontrol.New(c).GlobalLists()
+	acl, err := accesscontrol.New(c).Lists(1).Create(ctx, accesscontrol.Spec{Name: "allowed-clients", MatchElements: []accesscontrol.Element{accesscontrol.Not(accesscontrol.Network(netip.MustParsePrefix("192.0.2.0/24"))), accesscontrol.Any()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,8 +86,8 @@ func TestACLOrderBindingAndInheritance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := dns.New(c).ViewOptions(2)
-	option, err := options.Create(ctx, spec)
+	options := dns.New(c).GlobalOptions()
+	option, err := dns.New(c).ViewOptions(2).Create(ctx, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestLists_RejectInvalidChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.CloseIdleConnections)
-	lists := accesscontrol.New(c).Lists(7)
+	lists := accesscontrol.New(c).GlobalLists()
 	for _, tt := range []struct {
 		name   string
 		change accesscontrol.Changes

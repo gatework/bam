@@ -25,10 +25,6 @@ func (l List[T]) All(ctx context.Context, options bam.ListOptions) iter.Seq2[T, 
 	return l.collection.All(ctx, options)
 }
 
-// CollectionOf gives domain implementations access to shared operations without
-// promoting a CRUD escape hatch through every public read-only handle.
-func CollectionOf[T any](list List[T]) bam.Collection[T] { return list.collection }
-
 // One reads at most two matching items and never silently chooses the first of
 // an ambiguous result. Errors returned by the iterator remain unchanged.
 func One[T any](items iter.Seq2[T, error]) (T, error) {

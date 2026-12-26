@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/gatework/bam"
-	"github.com/gatework/bam/internal/resource"
 )
 
 // Client selects configuration resources using an existing authenticated client.
@@ -25,12 +24,12 @@ func New(c *bam.Client) *Client {
 
 // Configurations selects the top-level configuration collection.
 func (c *Client) Configurations() Configurations {
-	return Configurations{resource.NewCollection[Configuration, Spec, Changes](bam.NewCollection[Configuration](c.client, "configurations"), "Configuration")}
+	return Configurations{resources: bam.NewCollection[Configuration](c.client, "configurations").WithItemTypes("Configuration")}
 }
 
 // Configurations manages top-level configuration resources.
 type Configurations struct {
-	resources resource.Collection[Configuration, Spec, Changes]
+	resources bam.Collection[Configuration]
 }
 
 // Configuration is a typed projection of a configuration resource. Update
@@ -109,7 +108,7 @@ func (c Configurations) Document(ctx context.Context, id int64) (bam.Document, e
 
 // Update applies typed changes to the complete document without retrying writes.
 func (c Configurations) Update(ctx context.Context, id int64, changes Changes, options ...bam.WriteOption) (Configuration, error) {
-	return c.resources.Update(ctx, id, changes, options...)
+	return c.resources.Update(ctx, id, changes.Apply, options...)
 }
 
 // Delete removes an existing resource without retrying the write.

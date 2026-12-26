@@ -80,9 +80,9 @@ func (c Changes) Apply(d bam.Document) error {
 	return nil
 }
 
-// Lists provides ACL creation and mutation under a configuration.
+// Lists provides ACL listing and creation under a configuration.
 type Lists struct {
-	resources resource.Collection[ACL, Spec, Changes]
+	resources resource.Collection[ACL, Spec]
 }
 
 // ListItems provides existing ACL operations by global ID.
@@ -91,7 +91,7 @@ type ListItems struct{ resources resource.Items[ACL, Changes] }
 // Lists selects client access-control lists under the configuration.
 func (c *Client) Lists(configurationID int64) Lists {
 	collection := bam.ChildCollection[ACL](c.client, "configurations", configurationID, "accessControlLists")
-	return Lists{resource.NewCollection[ACL, Spec, Changes](collection, "ACL")}
+	return Lists{resource.NewCollection[ACL, Spec](collection, "ACL")}
 }
 
 // GlobalLists selects existing client access-control lists by global resource ID.
@@ -130,26 +130,6 @@ func (l Lists) Page(ctx context.Context, options bam.ListOptions) (bam.Page[ACL]
 // All follows bounded pagination while the caller continues iteration.
 func (l Lists) All(ctx context.Context, options bam.ListOptions) iter.Seq2[ACL, error] {
 	return l.resources.All(ctx, options)
-}
-
-// Get reads and validates an existing resource by ID.
-func (l Lists) Get(ctx context.Context, id int64) (ACL, error) {
-	return l.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (l Lists) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return l.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (l Lists) Update(ctx context.Context, id int64, changes Changes, options ...bam.WriteOption) (ACL, error) {
-	return l.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (l Lists) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return l.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

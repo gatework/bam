@@ -18,9 +18,9 @@ type Client struct{ client *bam.Client }
 // New creates a domain client that shares the supplied BAM transport.
 func New(client *bam.Client) *Client { return &Client{client: client} }
 
-// Policies provides response policy creation and mutation under a DNS view.
+// Policies provides response policy listing and creation under a configuration.
 type Policies struct {
-	resources resource.Collection[Policy, Spec, Changes]
+	resources resource.Collection[Policy, Spec]
 }
 
 // PolicyItems provides existing response policy operations by global ID.
@@ -28,9 +28,9 @@ type PolicyItems struct {
 	resources resource.Items[Policy, Changes]
 }
 
-// Items provides response policy item creation and mutation under a policy.
+// Items provides response policy item listing and creation under a policy.
 type Items struct {
-	resources resource.Collection[Item, ItemSpec, ItemChanges]
+	resources resource.Collection[Item, ItemSpec]
 }
 
 // GlobalItems provides existing response policy item operations by global ID.
@@ -38,9 +38,9 @@ type GlobalItems struct {
 	resources resource.Items[Item, ItemChanges]
 }
 
-// Policies selects response policies under the DNS view.
+// Policies selects response policies under the configuration.
 func (c *Client) Policies(configurationID int64) Policies {
-	return Policies{resource.NewCollection[Policy, Spec, Changes](bam.ChildCollection[Policy](c.client, "configurations", configurationID, "responsePolicies"), "ResponsePolicy")}
+	return Policies{resource.NewCollection[Policy, Spec](bam.ChildCollection[Policy](c.client, "configurations", configurationID, "responsePolicies"), "ResponsePolicy")}
 }
 
 // GlobalPolicies selects existing response policies by global resource ID.
@@ -50,7 +50,7 @@ func (c *Client) GlobalPolicies() PolicyItems {
 
 // Items selects items under the response policy.
 func (c *Client) Items(policyID int64) Items {
-	return Items{resource.NewCollection[Item, ItemSpec, ItemChanges](bam.ChildCollection[Item](c.client, "responsePolicies", policyID, "policyItems"), "ResponsePolicyItem")}
+	return Items{resource.NewCollection[Item, ItemSpec](bam.ChildCollection[Item](c.client, "responsePolicies", policyID, "policyItems"), "ResponsePolicyItem")}
 }
 
 // GlobalItems selects existing response policy items by global resource ID.
@@ -76,26 +76,6 @@ func (p Policies) Page(ctx context.Context, options bam.ListOptions) (bam.Page[P
 // All follows bounded pagination while the caller continues iteration.
 func (p Policies) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Policy, error] {
 	return p.resources.All(ctx, options)
-}
-
-// Get reads and validates an existing resource by ID.
-func (p Policies) Get(ctx context.Context, id int64) (Policy, error) {
-	return p.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (p Policies) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return p.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (p Policies) Update(ctx context.Context, id int64, changes Changes, options ...bam.WriteOption) (Policy, error) {
-	return p.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (p Policies) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return p.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.
@@ -141,26 +121,6 @@ func (i Items) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Item
 // All follows bounded pagination while the caller continues iteration.
 func (i Items) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Item, error] {
 	return i.resources.All(ctx, options)
-}
-
-// Get reads and validates an existing resource by ID.
-func (i Items) Get(ctx context.Context, id int64) (Item, error) {
-	return i.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (i Items) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return i.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (i Items) Update(ctx context.Context, id int64, changes ItemChanges, options ...bam.WriteOption) (Item, error) {
-	return i.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (i Items) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return i.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

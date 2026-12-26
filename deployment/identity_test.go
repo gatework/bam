@@ -85,3 +85,22 @@ func TestOutcomeDistinguishesFailureFromUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitRejectsPartialCompletion(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if calls.Add(1) == 1 {
+			_, _ = io.WriteString(w, `{"id":7,"type":"FullDeployment","state":"RUNNING","service":"DNS"}`)
+			return
+		}
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = io.WriteString(w, `{"id":7,"type":"FullDeployment","state":"COMPLETED"}`)
+	}))
+	t.Cleanup(server.Close)
+	task, err := newClient(t, server).Tasks().Wait(t.Context(), 7, deployment.WaitOptions{Interval: time.Millisecond})
+	if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || task.State != deployment.StateRunning || calls.Load() != 2 {
+		t.Fatalf("last task=%v err=%v calls=%d", task, err, calls.Load())
+	}
+}

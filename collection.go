@@ -145,18 +145,24 @@ func (c Collection[T]) Create(ctx context.Context, spec any, options ...WriteOpt
 // Document reads the complete resource without field projection. Unknown fields
 // survive edits made through Document.Set and a subsequent Replace.
 func (c Collection[T]) Document(ctx context.Context, id int64) (Document, error) {
+	doc, _, err := c.readDocument(ctx, id)
+	return doc, err
+}
+
+func (c Collection[T]) readDocument(ctx context.Context, id int64) (Document, http.Header, error) {
 	path, err := c.itemPath(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var document Document
-	if err := c.client.Do(ctx, Request{Method: http.MethodGet, Path: path}, &document); err != nil {
-		return nil, err
+	header, err := c.client.do(ctx, Request{Method: http.MethodGet, Path: path}, &document)
+	if err != nil {
+		return nil, nil, err
 	}
 	if err := c.validateResource(documentIdentity(document), http.MethodGet, path, Resource{ID: id}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return document, nil
+	return document, header, nil
 }
 
 // Replace performs PUT with a full representation, not a partial patch. Obtain

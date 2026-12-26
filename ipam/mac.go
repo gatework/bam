@@ -144,7 +144,7 @@ func (c MACChanges) Apply(d bam.Document) error {
 
 // MACAddresses manages hardware addresses in a configuration.
 type MACAddresses struct {
-	resources resource.Collection[MACAddress, MACSpec, MACChanges]
+	resources resource.Collection[MACAddress, MACSpec]
 }
 
 // MACItems manages existing MAC addresses across configurations.
@@ -163,26 +163,6 @@ func (m MACAddresses) Page(ctx context.Context, options bam.ListOptions) (bam.Pa
 // All follows bounded pagination while the caller continues iteration.
 func (m MACAddresses) All(ctx context.Context, options bam.ListOptions) iter.Seq2[MACAddress, error] {
 	return m.resources.All(ctx, options)
-}
-
-// Get reads and validates an existing resource by ID.
-func (m MACAddresses) Get(ctx context.Context, id int64) (MACAddress, error) {
-	return m.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (m MACAddresses) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return m.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (m MACAddresses) Update(ctx context.Context, id int64, changes MACChanges, options ...bam.WriteOption) (MACAddress, error) {
-	return m.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (m MACAddresses) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return m.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

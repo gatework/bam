@@ -52,3 +52,24 @@ func TestUninitializedClient(t *testing.T) {
 		})
 	}
 }
+
+type borrowedTransport struct {
+	http.RoundTripper
+	closes int
+}
+
+func (t *borrowedTransport) CloseIdleConnections() { t.closes++ }
+
+func TestWithHTTPClient_BorrowedTransport(t *testing.T) {
+	t.Parallel()
+	transport := &borrowedTransport{RoundTripper: http.DefaultTransport}
+	supplied := &http.Client{Transport: transport}
+	client, err := bam.New("https://example.test", bam.WithHTTPClient(supplied))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.CloseIdleConnections()
+	if supplied.Transport != transport || transport.closes != 0 {
+		t.Fatal("client modified a borrowed transport")
+	}
+}

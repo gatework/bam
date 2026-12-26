@@ -187,6 +187,9 @@ func (c Collection[T]) nextURL(current *url.URL, href string, original url.Value
 	if err != nil {
 		return nil, fmt.Errorf("bam: invalid pagination query")
 	}
+	if err := checkPageProgress(current, query); err != nil {
+		return nil, err
+	}
 	for _, key := range []string{"filter", "fields", "orderBy"} {
 		if actual, ok := query[key]; ok && !slices.Equal(actual, original[key]) {
 			return nil, fmt.Errorf("bam: pagination link changed query field %s", key)
@@ -200,6 +203,32 @@ func (c Collection[T]) nextURL(current *url.URL, href string, original url.Value
 	}
 	next.RawQuery = query.Encode()
 	return next, nil
+}
+
+// The server can clamp the limit or supply an opaque cursor. An explicit
+// offset must still advance even when a different limit makes the URL unique.
+func checkPageProgress(current *url.URL, next url.Values) error {
+	if values, present := next["limit"]; present {
+		limit, err := strconv.Atoi(next.Get("limit"))
+		if len(values) != 1 || err != nil || limit <= 0 {
+			return fmt.Errorf("bam: invalid pagination limit")
+		}
+	}
+	values, present := next["offset"]
+	if !present {
+		return nil
+	}
+	offset, err := strconv.Atoi(next.Get("offset"))
+	if len(values) != 1 || err != nil || offset < 0 {
+		return fmt.Errorf("bam: invalid pagination offset")
+	}
+	if raw := current.Query().Get("offset"); raw != "" {
+		previous, err := strconv.Atoi(raw)
+		if err != nil || offset <= previous {
+			return fmt.Errorf("bam: pagination offset did not advance")
+		}
+	}
+	return nil
 }
 
 func yieldPage[T any](ctx context.Context, data []T, yield func(T, error) bool) bool {

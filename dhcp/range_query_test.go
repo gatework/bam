@@ -138,3 +138,25 @@ func TestRanges_RejectUntypedChildren(t *testing.T) {
 		t.Fatalf("missing range type returned %v", err)
 	}
 }
+
+func TestRanges_FindByRange_RejectsContradiction(t *testing.T) {
+	t.Parallel()
+	for name, row := range map[string]string{
+		"wrong endpoints":   `{"id":7,"type":"IPv4DHCPRange","range":"192.0.2.10-192.0.2.49"}`,
+		"missing endpoints": `{"id":7,"type":"IPv4DHCPRange"}`,
+		"missing id":        `{"type":"IPv4DHCPRange","range":"192.0.2.10-192.0.2.50"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"count":1,"data":[`+row+`]}`)
+			})
+			span := ipam.AddressRange{Start: netip.MustParseAddr("192.0.2.10"), End: netip.MustParseAddr("192.0.2.50")}
+			got, err := client.Ranges(9).FindByRange(t.Context(), span)
+			if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || got.ID != 0 {
+				t.Fatalf("id=%d, err=%v", got.ID, err)
+			}
+		})
+	}
+}

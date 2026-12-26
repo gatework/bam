@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/gatework/bam"
-	"github.com/gatework/bam/internal/resource"
 )
 
 // WaitOptions bounds task observation. Zero values use a one-second polling
@@ -68,7 +67,7 @@ func (t Tasks) Wait(ctx context.Context, id int64, options WaitOptions) (Task, e
 	if options.Timeout == 0 {
 		options.Timeout = 10 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(resource.CollectionOf(t.resources.List).BindSession(ctx), options.Timeout)
+	ctx, cancel := context.WithTimeout(t.resources.BindSession(ctx), options.Timeout)
 	defer cancel()
 
 	var last Task

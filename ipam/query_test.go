@@ -350,3 +350,50 @@ func TestClient_AddressesByMACSessionChange(t *testing.T) {
 		t.Fatalf("session switch: %v", err)
 	}
 }
+
+func TestFindByPrefix_ValidatesUniqueResource(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, path, prefix, row string
+		valid                   bool
+	}{
+		{"network", "networks", "192.0.2.0/24", `{"id":7,"type":"IPv4Network","range":"192.0.2.0/24"}`, true},
+		{"wrong network", "networks", "192.0.2.0/24", `{"id":7,"type":"IPv4Network","range":"192.0.2.0/25"}`, false},
+		{"network family", "networks", "192.0.2.0/24", `{"id":7,"type":"IPv6Network","range":"192.0.2.0/24"}`, false},
+		{"ipv6 block", "blocks", "2001:db8::/32", `{"id":7,"type":"IPv6Block","range":"2001:0db8::/32"}`, true},
+		{"block interval", "blocks", "192.0.2.0/24", `{"id":7,"type":"IPv4Block","range":"192.0.2.0-192.0.2.255"}`, true},
+		{"last address", "blocks", "0.0.0.0/0", `{"id":7,"type":"IPv4Block","range":"0.0.0.0-255.255.255.255"}`, true},
+		{"short interval", "blocks", "192.0.2.0/24", `{"id":7,"type":"IPv4Block","range":"192.0.2.0-192.0.2.254"}`, false},
+		{"block missing id", "blocks", "192.0.2.0/24", `{"type":"IPv4Block","range":"192.0.2.0/24"}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/v2/blocks/9/"+tt.path {
+					t.Errorf("wrong parent: %v", r.URL)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"count":1,"data":[%s]}`, tt.row)
+			})
+			prefix := netip.MustParsePrefix(tt.prefix)
+			var id int64
+			var err error
+			if tt.path == "blocks" {
+				var block ipam.Block
+				block, err = client.Subblocks(9).FindByPrefix(t.Context(), prefix)
+				id = block.ID
+			} else {
+				var network ipam.Network
+				network, err = client.Networks(9).FindByPrefix(t.Context(), prefix)
+				id = network.ID
+			}
+			if tt.valid {
+				if err != nil || id != 7 {
+					t.Fatalf("id=%d, err=%v", id, err)
+				}
+			} else if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || id != 0 {
+				t.Fatalf("contradictory result: id=%d, err=%v", id, err)
+			}
+		})
+	}
+}

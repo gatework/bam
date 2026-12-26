@@ -112,9 +112,9 @@ func validateRoleInterfaces(interfaces []RoleInterface) error {
 	return nil
 }
 
-// Roles provides deployment role creation and mutation under a parent resource.
+// Roles provides deployment role listing and creation under a parent resource.
 type Roles struct {
-	resources resource.Collection[Role, RoleSpec, RoleChanges]
+	resources resource.Collection[Role, RoleSpec]
 }
 
 // RoleItems provides existing deployment role operations by global ID.
@@ -133,26 +133,6 @@ func (r Roles) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Role
 // All follows bounded pagination while the caller continues iteration.
 func (r Roles) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Role, error] {
 	return r.resources.All(ctx, options)
-}
-
-// Get reads and validates an existing resource by ID.
-func (r Roles) Get(ctx context.Context, id int64) (Role, error) {
-	return r.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (r Roles) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return r.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (r Roles) Update(ctx context.Context, id int64, changes RoleChanges, options ...bam.WriteOption) (Role, error) {
-	return r.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (r Roles) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return r.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

@@ -15,3 +15,4 @@ workflows:
 fuzz:
 	$(GO) test ./dns -run '^$$' -fuzz '^FuzzParseZoneName$$' -fuzztime=5s -parallel=2
 	$(GO) test . -run '^$$' -fuzz '^FuzzValue_UnmarshalJSON$$' -fuzztime=5s -parallel=2
+	$(GO) test . -run '^$$' -fuzz '^FuzzIsStrongETag$$' -fuzztime=5s -parallel=2

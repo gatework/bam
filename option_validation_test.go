@@ -28,7 +28,7 @@ func TestDomainOptionsRejectExplicitNullBeforeMutation(t *testing.T) {
 			return err
 		}},
 		{"dns update", "DNSOption", func(ctx context.Context, c *bam.Client, value bam.Value) error {
-			_, err := dns.New(c).ZoneOptions(7).Update(ctx, 8, dns.OptionChanges{Value: bam.Set(value)})
+			_, err := dns.New(c).GlobalOptions().Update(ctx, 8, dns.OptionChanges{Value: bam.Set(value)})
 			return err
 		}},
 		{"dhcp client create", "DHCPv4ClientOption", func(ctx context.Context, c *bam.Client, value bam.Value) error {
@@ -40,7 +40,7 @@ func TestDomainOptionsRejectExplicitNullBeforeMutation(t *testing.T) {
 			return err
 		}},
 		{"dhcp update", "DHCPv4ClientOption", func(ctx context.Context, c *bam.Client, value bam.Value) error {
-			_, err := dhcp.New(c).NetworkOptions(7).Update(ctx, 8, dhcp.OptionChanges{Value: bam.Set(value)})
+			_, err := dhcp.New(c).GlobalOptions().Update(ctx, 8, dhcp.OptionChanges{Value: bam.Set(value)})
 			return err
 		}},
 	} {

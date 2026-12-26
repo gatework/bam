@@ -29,15 +29,16 @@ func (r Items[T, U]) Delete(ctx context.Context, id int64, options ...bam.WriteO
 	return r.collection.Delete(ctx, id, options...)
 }
 
-// Collection adds type-safe creation at a supported parent scope.
-type Collection[T any, S any, U Changes] struct{ Items[T, U] }
+// Collection permits listing and typed creation under one parent. It has no
+// ID-based operations because those requests would discard the parent path.
+type Collection[T, S any] struct{ List[T] }
 
-// NewCollection constructs typed creation and existing-resource operations for a parent scope.
-func NewCollection[T any, S any, U Changes](collection bam.Collection[T], kinds ...string) Collection[T, S, U] {
-	return Collection[T, S, U]{Items: NewItems[T, U](collection, kinds...)}
+// NewCollection checks the supported resource kinds on create.
+func NewCollection[T, S any](collection bam.Collection[T], kinds ...string) Collection[T, S] {
+	return Collection[T, S]{List: NewList(collection.WithItemTypes(kinds...))}
 }
 
 // Create creates one typed resource without retrying the mutation.
-func (r Collection[T, S, U]) Create(ctx context.Context, spec S, options ...bam.WriteOption) (T, error) {
+func (r Collection[T, S]) Create(ctx context.Context, spec S, options ...bam.WriteOption) (T, error) {
 	return r.collection.Create(ctx, spec, options...)
 }

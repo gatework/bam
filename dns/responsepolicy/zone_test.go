@@ -95,7 +95,7 @@ func TestZones_LocalChangeAndRemoval(t *testing.T) {
 				}
 			})
 			changes := responsepolicy.ZoneChanges{PolicyID: bam.Set(int64(11)), Name: bam.Set("updated.example")}
-			zone, err := c.Zones(7).Update(t.Context(), 13, changes)
+			zone, err := c.GlobalZones().Update(t.Context(), 13, changes)
 			if tt.update {
 				if err != nil || puts.Load() != 1 || zone.Policy.ID != 11 || zone.Name != "updated.example" {
 					t.Fatalf("update=%+v err=%v", zone, err)

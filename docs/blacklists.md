@@ -82,7 +82,7 @@ if err != nil {
 ACL is referenced by its name, not its numeric resource ID. For an existing
 local option, use `Update` rather than creating a duplicate. `FindByName` reports
 ambiguity if server-specific options share the same name; query the intended
-server scope explicitly. Deleting a local option with `RestoreInheritance`
+server scope explicitly. Deleting a local option with `GlobalOptions().RestoreInheritance`
 restores the inherited setting; it does not necessarily allow all clients.
 
 ## Explicit deployment and observation

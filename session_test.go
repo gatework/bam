@@ -395,3 +395,44 @@ func TestQueuedSessionOperationCanBeCanceled(t *testing.T) {
 		t.Fatalf("active login cancellation returned %v", err)
 	}
 }
+
+func TestPartialSessionResponsePreservesCredentials(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"login", "logout"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			var options []bam.Option
+			if action == "logout" {
+				options = append(options, bam.WithBasicAuth("fixture", "original"))
+			}
+			var mutations atomic.Int32
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					user, token, ok := r.BasicAuth()
+					if action == "login" && ok || action == "logout" && (!ok || user != "fixture" || token != "original") {
+						t.Error("partial response changed client credentials")
+					}
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				mutations.Add(1)
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = fmt.Fprintf(w, `{"id":1,"type":"UserSession","basicAuthenticationCredentials":%q}`,
+					base64.StdEncoding.EncodeToString([]byte("fixture:replacement")))
+			}, options...)
+			ctx := client.BindSession(t.Context())
+			var err error
+			if action == "login" {
+				_, err = client.Login(ctx, "fixture", "password")
+			} else {
+				err = client.Logout(ctx)
+			}
+			if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || mutations.Load() != 1 {
+				t.Fatalf("unexpected session result: err=%v requests=%d", err, mutations.Load())
+			}
+			if err := client.Do(ctx, bam.Request{Method: http.MethodGet, Path: "fixtures"}, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

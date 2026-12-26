@@ -287,3 +287,41 @@ func TestRequestHeadersAndQueryAreOwnedCopies(t *testing.T) {
 		t.Fatal("caller-owned settings were modified")
 	}
 }
+
+func TestCollectionUpdateRequiresCompleteJSON(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"partial content", `{"id":7,"type":"Zone"}`, http.StatusPartialContent},
+		{"invalid UTF-8", `{"id":7,"type":"Zone","name":"` + "\xff" + `"}`, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var edits, writes atomic.Int32
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					w.Header().Set("ETag", `"v1"`)
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.body)
+					return
+				}
+				writes.Add(1)
+				_, _ = io.WriteString(w, `{"id":7,"type":"Zone"}`)
+			})
+			items := bam.NewCollection[bam.Resource](client, "zones")
+			doc, tag, err := items.DocumentWithETag(t.Context(), 7)
+			if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || doc != nil || tag != "" {
+				t.Errorf("versioned read accepted an invalid representation: %v", err)
+			}
+			_, err = items.Update(t.Context(), 7, func(doc bam.Document) error {
+				edits.Add(1)
+				return doc.Set("name", "updated")
+			})
+			if _, ok := errors.AsType[*bam.ProtocolError](err); !ok || edits.Load() != 0 || writes.Load() != 0 {
+				t.Fatalf("update err=%v edits=%d writes=%d", err, edits.Load(), writes.Load())
+			}
+		})
+	}
+}

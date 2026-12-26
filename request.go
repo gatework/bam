@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // Request describes a JSON operation on RESTful v2. Path may be API-relative or
@@ -29,13 +30,19 @@ type Request struct {
 // decodes one JSON value into dst, or discards the body when dst is nil. HTTP 202
 // returns AcceptedError without decoding the pending resource into dst.
 func (c *Client) Do(ctx context.Context, request Request, dst any) error {
+	_, err := c.do(ctx, request, dst)
+	return err
+}
+
+// do keeps response metadata local to the request that produced dst.
+func (c *Client) do(ctx context.Context, request Request, dst any) (http.Header, error) {
 	req, err := c.prepareRequest(c.BindSession(ctx), request)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	response, err := c.http.Do(req)
 	if err != nil {
-		return &transportError{operation: req.Method + " " + req.URL.Path, cause: err}
+		return nil, &transportError{operation: req.Method + " " + req.URL.Path, cause: err}
 	}
 	defer func() {
 		// Read failures are reported below; closing releases the response body.
@@ -45,12 +52,15 @@ func (c *Client) Do(ctx context.Context, request Request, dst any) error {
 		accepted := &AcceptedError{Location: response.Header.Get("Location")}
 		var pending Document
 		if err := c.readResponse(req, response, &pending); err != nil {
-			return errors.Join(accepted, err)
+			return nil, errors.Join(accepted, err)
 		}
 		accepted.Resource = pending
-		return accepted
+		return nil, accepted
 	}
-	return c.readResponse(req, response, dst)
+	if err := c.readResponse(req, response, dst); err != nil {
+		return nil, err
+	}
+	return response.Header, nil
 }
 
 func (c *Client) readResponse(req *http.Request, response *http.Response, dst any) error {
@@ -75,6 +85,9 @@ func (c *Client) readResponse(req *http.Request, response *http.Response, dst an
 	if int64(len(data)) > c.responseLimit {
 		return protocolError("response exceeds configured size limit", nil)
 	}
+	if response.StatusCode == http.StatusPartialContent {
+		return protocolError("expected a complete response, got HTTP 206", nil)
+	}
 	if response.StatusCode == http.StatusNoContent && dst == nil {
 		return nil
 	}
@@ -85,7 +98,9 @@ func (c *Client) readResponse(req *http.Request, response *http.Response, dst an
 	if err != nil || (mediaType != "application/json" && mediaType != "application/hal+json") {
 		return protocolError("expected a JSON response content type", err)
 	}
-	if !json.Valid(data) || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+	// encoding/json silently replaces invalid UTF-8 in strings. Reject it
+	// before a lossy projection can be used to prepare a replacement.
+	if !utf8.Valid(data) || !json.Valid(data) || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return protocolError("expected one non-null JSON value", nil)
 	}
 	if dst == nil {

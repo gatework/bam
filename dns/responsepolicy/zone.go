@@ -80,7 +80,7 @@ func (c ZoneChanges) Apply(d bam.Document) error {
 
 // Zones provides local response policy zone creation under a DNS view.
 type Zones struct {
-	resources resource.Collection[Zone, ZoneSpec, ZoneChanges]
+	resources resource.Collection[Zone, ZoneSpec]
 }
 
 // ZoneItems provides existing local response policy zone operations by global ID.
@@ -91,7 +91,7 @@ type ZoneItems struct {
 // Zones selects local response policy zones under the DNS view.
 func (c *Client) Zones(viewID int64) Zones {
 	collection := bam.ChildCollection[Zone](c.client, "views", viewID, "zones")
-	return Zones{resource.NewCollection[Zone, ZoneSpec, ZoneChanges](collection, "ResponsePolicyZone")}
+	return Zones{resource.NewCollection[Zone, ZoneSpec](collection, "ResponsePolicyZone")}
 }
 
 // GlobalZones selects existing response policy zones by global resource ID.
@@ -110,26 +110,6 @@ func (z Zones) Page(ctx context.Context, options bam.ListOptions) (bam.Page[Zone
 // resource type in projected results.
 func (z Zones) All(ctx context.Context, options bam.ListOptions) iter.Seq2[Zone, error] {
 	return resource.AllOfType(ctx, z.resources.List, options, "ResponsePolicyZone", Zone.resourceType)
-}
-
-// Get reads and validates an existing resource by ID.
-func (z Zones) Get(ctx context.Context, id int64) (Zone, error) {
-	return z.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (z Zones) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return z.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (z Zones) Update(ctx context.Context, id int64, changes ZoneChanges, options ...bam.WriteOption) (Zone, error) {
-	return z.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (z Zones) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return z.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

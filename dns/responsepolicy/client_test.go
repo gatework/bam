@@ -91,7 +91,7 @@ func TestLocalPolicyConfigurationAndExplicitDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := policies.Items(policy.ID).Update(ctx, item.ID, responsepolicy.ItemChanges{Name: bam.Set("worse.example")})
+	updated, err := policies.GlobalItems().Update(ctx, item.ID, responsepolicy.ItemChanges{Name: bam.Set("worse.example")})
 	if err != nil || updated.Name != "worse.example" {
 		t.Fatalf("update=%+v %v", updated, err)
 	}
@@ -114,7 +114,7 @@ func TestLocalPolicyConfigurationAndExplicitDeployment(t *testing.T) {
 	if err != nil || task.State != deployment.StateCompleted {
 		t.Fatalf("deployment=%+v %v", task, err)
 	}
-	if err := policies.Items(policy.ID).Delete(ctx, item.ID); err != nil {
+	if err := policies.GlobalItems().Delete(ctx, item.ID); err != nil {
 		t.Fatal(err)
 	}
 	if deployments.Load() != 1 {

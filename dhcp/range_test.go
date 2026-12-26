@@ -58,7 +58,7 @@ func TestRangeCreateAndResize(t *testing.T) {
 	if _, err := ranges.Create(ctx, dhcp.RangeSpec{Name: "pool", Range: dhcp.OffsetPercent(10, 50)}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := ranges.Update(ctx, 9, dhcp.RangeChanges{
+	_, err := client.GlobalRanges().Update(ctx, 9, dhcp.RangeChanges{
 		Range:                      bam.Set(dhcp.Between(netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("192.0.2.99"))),
 		SplitAroundStaticAddresses: bam.Set(false),
 		ExclusionRanges:            bam.Set([]ipam.AddressRange{}),

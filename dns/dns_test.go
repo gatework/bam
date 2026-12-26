@@ -111,7 +111,7 @@ func TestClientRecordUsesGlobalItemPath(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	record, err := dns.New(newClient(t, server)).Records(33).Get(context.Background(), 44)
+	record, err := dns.New(newClient(t, server)).GlobalRecords().Get(context.Background(), 44)
 	if err != nil {
 		t.Fatal(err)
 	}

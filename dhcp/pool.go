@@ -61,9 +61,9 @@ func (c MACPoolChanges) Apply(d bam.Document) error {
 	return errors.Join(c.Name.Apply(d, "name"), c.InstantDeploymentEnabled.Apply(d, "instantDeploymentEnabled"))
 }
 
-// MACPools provides MAC pool creation and mutation under a configuration.
+// MACPools provides MAC pool listing and creation under a configuration.
 type MACPools struct {
-	resources resource.Collection[MACPool, MACPoolSpec, MACPoolChanges]
+	resources resource.Collection[MACPool, MACPoolSpec]
 }
 
 // Find requires a unique ordinary MAC pool by name in this configuration.
@@ -81,12 +81,12 @@ type MACPoolItems struct {
 
 // MACMembers exposes relationship operations. Unlink never deletes a MAC resource.
 type MACMembers struct {
-	resources resource.List[ipam.MACAddress]
+	resources bam.Collection[ipam.MACAddress]
 }
 
 // Get reads and validates the resource with the supplied ID.
 func (m MACMembers) Get(ctx context.Context, id int64) (ipam.MACAddress, error) {
-	return resource.CollectionOf(m.resources).Get(ctx, id)
+	return m.resources.Get(ctx, id)
 }
 
 // Link adds a membership relationship without creating the referenced resource.
@@ -94,7 +94,7 @@ func (m MACMembers) Link(ctx context.Context, macID int64, options ...bam.WriteO
 	if macID <= 0 {
 		return ipam.MACAddress{}, fmt.Errorf("dhcp: mac resource id must be positive")
 	}
-	member, err := resource.CollectionOf(m.resources).Create(ctx, struct {
+	member, err := m.resources.Create(ctx, struct {
 		Type string `json:"type"`
 		ID   int64  `json:"id"`
 	}{"MACAddress", macID}, options...)
@@ -111,7 +111,7 @@ func (m MACMembers) Link(ctx context.Context, macID int64, options ...bam.WriteO
 
 // Unlink removes only the membership relationship, preserving the referenced resource.
 func (m MACMembers) Unlink(ctx context.Context, macID int64, options ...bam.WriteOption) error {
-	return resource.CollectionOf(m.resources).Delete(ctx, macID, options...)
+	return m.resources.Delete(ctx, macID, options...)
 }
 
 // Page fetches one page within the selected collection scope.
@@ -122,26 +122,6 @@ func (m MACPools) Page(ctx context.Context, options bam.ListOptions) (bam.Page[M
 // All follows bounded pagination while the caller continues iteration.
 func (m MACPools) All(ctx context.Context, options bam.ListOptions) iter.Seq2[MACPool, error] {
 	return m.resources.All(ctx, options)
-}
-
-// Get reads and validates an existing resource by ID.
-func (m MACPools) Get(ctx context.Context, id int64) (MACPool, error) {
-	return m.resources.Get(ctx, id)
-}
-
-// Document reads the complete representation without field projection.
-func (m MACPools) Document(ctx context.Context, id int64) (bam.Document, error) {
-	return m.resources.Document(ctx, id)
-}
-
-// Update applies typed changes to the complete document without retrying writes.
-func (m MACPools) Update(ctx context.Context, id int64, changes MACPoolChanges, options ...bam.WriteOption) (MACPool, error) {
-	return m.resources.Update(ctx, id, changes, options...)
-}
-
-// Delete removes an existing resource without retrying the write.
-func (m MACPools) Delete(ctx context.Context, id int64, options ...bam.WriteOption) error {
-	return m.resources.Delete(ctx, id, options...)
 }
 
 // Create submits a typed specification within the selected parent scope.

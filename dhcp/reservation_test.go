@@ -58,8 +58,8 @@ func TestReservationBindingLifecycle(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	bindings := client.Reservations(7)
-	if _, err := bindings.Create(ctx, dhcp.ReservationSpec{Address: netip.MustParseAddr("192.0.2.20"), MAC: ipam.MACReference{ID: 19}}); err != nil {
+	bindings := client.GlobalReservations()
+	if _, err := client.Reservations(7).Create(ctx, dhcp.ReservationSpec{Address: netip.MustParseAddr("192.0.2.20"), MAC: ipam.MACReference{ID: 19}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bindings.Update(ctx, 8, dhcp.ReservationChanges{MAC: bam.Set(ipam.MACReference{ID: 20})}); err != nil {
@@ -84,7 +84,7 @@ func TestReservationsRejectOtherAllocationStates(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"id":8,"type":"IPv4Address","address":"192.0.2.20","state":"STATIC"}`)
 	})
 	ctx := context.Background()
-	bindings := client.Reservations(7)
+	bindings := client.GlobalReservations()
 	if _, err := bindings.Get(ctx, 8); err == nil {
 		t.Error("read accepted a static allocation")
 	}
@@ -94,7 +94,7 @@ func TestReservationsRejectOtherAllocationStates(t *testing.T) {
 	if err := bindings.Delete(ctx, 8); err == nil {
 		t.Error("delete accepted a static allocation")
 	}
-	if _, err := bindings.Create(ctx, dhcp.ReservationSpec{Address: netip.MustParseAddr("192.0.2.20")}); err == nil {
+	if _, err := client.Reservations(7).Create(ctx, dhcp.ReservationSpec{Address: netip.MustParseAddr("192.0.2.20")}); err == nil {
 		t.Error("create accepted missing MAC")
 	}
 	if mutations.Load() != 0 {
@@ -165,7 +165,7 @@ func TestReservations_VerifyReceipt(t *testing.T) {
 			case "next":
 				got, err = reservations.AllocateNext(t.Context(), "clients", tt.mac)
 			case "update":
-				got, err = reservations.Update(t.Context(), 8, dhcp.ReservationChanges{MAC: bam.Set(tt.mac)})
+				got, err = client.GlobalReservations().Update(t.Context(), 8, dhcp.ReservationChanges{MAC: bam.Set(tt.mac)})
 			}
 			if requests.Load() != total || writes.Load() != 1 {
 				t.Fatalf("requests = %d, writes = %d", requests.Load(), writes.Load())
@@ -207,7 +207,7 @@ func TestReservations_DeleteSessionChange(t *testing.T) {
 		}
 	})
 	server.Start()
-	err = dhcp.New(client).Reservations(7).Delete(t.Context(), 8)
+	err = dhcp.New(client).GlobalReservations().Delete(t.Context(), 8)
 	if !errors.Is(err, bam.ErrSessionChanged) {
 		t.Fatalf("session switch: %v", err)
 	}

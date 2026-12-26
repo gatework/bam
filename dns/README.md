@@ -38,7 +38,7 @@ if err != nil {
     return err
 }
 
-_, err = records.Update(ctx, host.ID, dns.HostChanges{
+_, err = dns.New(client).GlobalRecords().Update(ctx, host.ID, dns.HostChanges{
     Addresses: bam.Set([]netip.Addr{netip.MustParseAddr("192.0.2.9")}),
     ReverseRecord: bam.Set(false),
 }, dns.WithServerUpdates(false))
@@ -112,7 +112,8 @@ The lookup scans complete pages at the selected parent and matches fields locall
 it does not rely on unverified nested filters or calculate effective inheritance.
 `FindByName` remains available for a unique name across every server scope.
 
-Use the returned ID with `Update`, or `RestoreInheritance` to remove that local
+Use the returned ID with `GlobalOptions().Update`, or call
+`GlobalOptions().RestoreInheritance` to remove that local
 override. An explicit JSON null value, including `bam.ValueOf(nil)`, is rejected.
 `bam.Set(bam.BoolValue(false))`, zero, and empty lists remain explicit values.
 

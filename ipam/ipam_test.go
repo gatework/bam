@@ -92,7 +92,7 @@ func TestCollectionScopes(t *testing.T) {
 	}
 }
 
-func TestScopedItemUsesGlobalID(t *testing.T) {
+func TestGlobalNetworksGetByID(t *testing.T) {
 	t.Parallel()
 	client := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v2/networks/41" {
@@ -101,7 +101,7 @@ func TestScopedItemUsesGlobalID(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"id":41,"type":"IPv6Network","name":"test","range":"2001:db8::/64"}`)
 	})
-	got, err := client.Networks(20).Get(context.Background(), 41)
+	got, err := client.GlobalNetworks().Get(context.Background(), 41)
 	if err != nil {
 		t.Fatal(err)
 	}
