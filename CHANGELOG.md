@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.7.0
+
+- Require Go 1.27 and update the shared development checks to go-standards v1.4.0. Existing REST v2 client contracts are unchanged.
+
 ## v0.6.0
 
 - **Breaking** Select a global handle for ID-based operations on mutable

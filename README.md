@@ -1,13 +1,13 @@
 # bam
 
 A standard-library-only Go client for BlueCat Address Manager **RESTful v2**.
-Requires Go 1.26 or later. There is no SOAP or
+Requires Go 1.27. There is no SOAP or
 REST v1 compatibility layer.
 
 The latest published release is installed with the following command.
 
 ```sh
-go get github.com/gatework/bam@v0.6.0
+go get github.com/gatework/bam@v0.7.0
 ```
 
 Version **v0.6.0** moves ID-based operations on
@@ -182,7 +182,7 @@ credentials or live mutations:
 go test -race -shuffle=on -timeout 60s ./...
 go vet ./...
 go build ./...
-GOTOOLCHAIN=go1.26.0 GOWORK=off go test -timeout 60s ./...
+GOTOOLCHAIN=go1.27.0 GOWORK=off go test -timeout 60s ./...
 ```
 
 Redirects and cross-origin or scope-changing pagination are rejected. TLS
@@ -196,4 +196,4 @@ live appliance acceptance or publication of a new version.
 
 ## Development
 
-Run `make check` to use the published go-standards v1.2.0 lint, formatting, architecture, race and vulnerability gates, plus module verification, build and workflow checks. These development tools are not runtime module dependencies.
+Run `make check` to use the go-standards v1.4.0 lint, formatting, architecture, race and vulnerability gates, plus module verification, build and workflow checks. These development tools are not runtime module dependencies.
